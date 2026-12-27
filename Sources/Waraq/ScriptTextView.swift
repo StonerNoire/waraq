@@ -41,6 +41,25 @@ final class PagedContainer: NSTextContainer {
     var onMove: (() -> Void)?
     let completion = CompletionPanel()
     var typewriter = false { didSet { if typewriter { centreCaret() } } }
+    /// Escape leaves focus mode only while it is on.
+    var inFocus = false
+    /// Shown as a sheet before page 1. It is edited in its own view, which a click opens.
+    var titlePage = TitlePage() {
+        didSet {
+            guard titlePage != oldValue else { return }
+            if titlePage.isEmpty != oldValue.isEmpty, !blocks.isEmpty { repaginate(force: true) } else { needsDisplay = true }
+        }
+    }
+    var onTitlePage: (() -> Void)?
+    private var lead: Int { titlePage.isEmpty ? 0 : 1 }
+    /// White paper on a dark desk, whatever the system appearance.
+    var whitePaper = false { didSet { appearance = whitePaper ? NSAppearance(named: .aqua) : nil; needsDisplay = true } }
+    private var desk: NSColor {
+        let dark = superview?.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        return whitePaper && dark ? Theme.darkDesk : Theme.desk
+    }
+    /// AppKit otherwise moves the text up so its first line touches the top of the view, which erased the top margin.
+    override var textContainerOrigin: NSPoint { .zero }
 
     static func make() -> ScriptTextView {
         let map = PageMap(pages: [Paginator.Page()], paper: .letter, gap: pageGap)
@@ -78,7 +97,10 @@ final class PagedContainer: NSTextContainer {
         let o = NSMutableAttributedString()
         for (i, b) in bs.enumerated() {
             let t = b.text.replacingOccurrences(of: "\n", with: "\u{2028}") + (i + 1 < bs.count ? "\n" : "")
+            let at = o.length
             o.append(NSAttributedString(string: t, attributes: Style.editor(b.kind, text: b.text, paper: settings.paper, id: b.id)))
+            Style.apply(b.emphasis, b.kind, to: o, at: at)
+            if b.bookmark == true, o.length > at { o.addAttribute(Style.bookmark, value: true, range: NSRange(location: at, length: o.length - at)) }
         }
         return o
     }
@@ -110,13 +132,17 @@ final class PagedContainer: NSTextContainer {
     }
     func apply(settings s: ScriptSettings) { let r = selectedRange(), b = blocks; let old = settings
         settings = s
+        if old.pageMarks != s.pageMarks { repaginate(force: true) }
         if old.paper != s.paper { load(b, settings: s); setSelectedRange(NSRange(location: min(r.location, textStorage!.length), length: 0)) } else { needsDisplay = true }
     }
 
     private var ns: NSString { textStorage!.string as NSString }
     private func paragraph(at i: Int) -> NSRange { ns.paragraphRange(for: NSRange(location: min(i, ns.length), length: 0)) }
     private func content(_ p: NSRange) -> NSRange {
-        p.length > 0 && ns.character(at: NSMaxRange(p) - 1) == 10 ? NSRange(location: p.location, length: p.length - 1) : p
+        // Dropped or dictated text can bring other paragraph ends than ours.
+        var c = p
+        while c.length > 0, [10, 13, 0x2029].contains(ns.character(at: NSMaxRange(c) - 1)) { c.length -= 1 }
+        return c
     }
     func kind(at i: Int) -> ElementKind {
         let p = paragraph(at: i)
@@ -143,6 +169,8 @@ final class PagedContainer: NSTextContainer {
             }
             let k = kind(at: i)
             var b = Block(k, s.substring(with: c).replacingOccurrences(of: "\u{2028}", with: "\n"))
+            if k.takesEmphasis, c.length > 0 { b.emphasis = Style.emphasis(in: storage, c) }
+            if bookmarked(p) { b.bookmark = true }
             if k == .scene, p.length > 0 {
                 // Splitting or pasting a heading copies its identity; every scene needs its own.
                 var u = (storage.attribute(Style.id, at: p.location, effectiveRange: nil) as? String).flatMap(UUID.init)
@@ -155,7 +183,7 @@ final class PagedContainer: NSTextContainer {
             blocks.append(b); offsets.append(p.location)
             i = NSMaxRange(p)
             if i >= s.length {
-                if s.length > 0, s.character(at: s.length - 1) == 10, p.length > 0 { blocks.append(Block(trailingKind, "")); offsets.append(s.length) }
+                if s.length > 0, [10, 13, 0x2029].contains(s.character(at: s.length - 1)), p.length > 0 { blocks.append(Block(trailingKind, "")); offsets.append(s.length) }
                 break
             }
         }
@@ -166,8 +194,8 @@ final class PagedContainer: NSTextContainer {
     func repaginate(force: Bool = false) {
         readBlocks()
         lineCounts = measurer.counts(blocks)
-        pages = Paginator.paginate(blocks, lineCounts: lineCounts)
-        let map = PageMap(pages: pages, paper: settings.paper, gap: Self.pageGap)
+        pages = Paginator.paginate(blocks, lineCounts: lineCounts, marks: settings.pageMarks)
+        let map = PageMap(pages: pages, paper: settings.paper, gap: Self.pageGap, lead: lead)
         var starts = Set<Int>()
         for p in pages { if let f = p.fragments.first, f.lines.lowerBound == 0 { starts.insert(offsets[f.block]) } }
         if force || map != container.map || starts != pageStarts {
@@ -227,10 +255,15 @@ final class PagedContainer: NSTextContainer {
         let here = paragraph(at: min(selectedRange().location, s.length))
         if here.length > 0 { restyle(here, kind(at: here.location)) }
     }
+    /// A paragraph is bookmarked when its first letter is. Return and splitting then never copy a bookmark to an empty line.
+    private func bookmarked(_ p: NSRange) -> Bool { content(p).length > 0 && textStorage!.attribute(Style.bookmark, at: p.location, effectiveRange: nil) != nil }
     private func restyle(_ r: NSRange, _ k: ElementKind) {
+        let flag = bookmarked(r)
         let id = k == .scene ? (textStorage!.attribute(Style.id, at: r.location, effectiveRange: nil) as? String).flatMap(UUID.init) : nil
-        let text = ns.substring(with: content(r))
+        let c = content(r), text = ns.substring(with: c), e = k.takesEmphasis && c.length > 0 ? Style.emphasis(in: textStorage!, c) : nil
         textStorage!.setAttributes(Style.editor(k, text: text, paper: settings.paper, id: id), range: r)
+        Style.apply(e, k, to: textStorage!, at: c.location)
+        if flag { textStorage!.addAttribute(Style.bookmark, value: true, range: r) }
         textStorage!.fixAttributes(in: r)
     }
     private func changed() {
@@ -239,13 +272,68 @@ final class PagedContainer: NSTextContainer {
     }
     private func syncTyping() {
         let i = selectedRange().location, p = paragraph(at: i)
-        typingAttributes = Style.editor(kind(at: i), text: ns.substring(with: content(p)), paper: settings.paper)
+        let k = kind(at: i)
+        var a = Style.editor(k, text: ns.substring(with: content(p)), paper: settings.paper)
+        // New letters carry on the emphasis of the one before them.
+        if i > p.location, k.takesEmphasis, let s = textStorage, i <= s.length {
+            let was = s.attributes(at: i - 1, effectiveRange: nil)
+            a.merge(Style.marks(k, bold: was[Style.bold] != nil, underline: was[Style.underline] != nil, strike: was[Style.strike] != nil)) { $1 }
+        }
+        if p.length > 0, bookmarked(p) { a[Style.bookmark] = true }
+        typingAttributes = a
     }
     override func setSelectedRanges(_ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting: Bool) {
         super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelecting)
         guard !busy, !stillSelecting, container != nil, !offsets.isEmpty else { return }
         syncTyping(); needsDisplay = true
         onMove?()
+    }
+
+    @objc func toggleBold(_ sender: Any?) { toggle(Style.bold, L("أسود عريض", "Bold")) }
+    @objc func toggleStrike(_ sender: Any?) { toggle(Style.strike, L("يتوسطه خط", "Strikethrough")) }
+    @objc func toggleBookmark(_ sender: Any?) {
+        let p = paragraph(at: selectedRange().location), sel = selectedRange()
+        guard content(p).length > 0 else { NSSound.beep(); return }
+        guard shouldChangeText(in: p, replacementString: nil) else { return }
+        pending = nil
+        if bookmarked(p) { textStorage!.removeAttribute(Style.bookmark, range: p) } else { textStorage!.addAttribute(Style.bookmark, value: true, range: p) }
+        didChangeText()
+        undoManager?.setActionName(L("علامة", "Bookmark"))
+        setSelectedRange(sel)
+    }
+    @objc func nextBookmark(_ sender: Any?) { goToBookmark(1) }
+    @objc func previousBookmark(_ sender: Any?) { goToBookmark(-1) }
+    /// Goes round to the other end after the last one.
+    private func goToBookmark(_ d: Int) {
+        let all = blocks.indices.filter { blocks[$0].bookmark == true }, at = currentBlock
+        guard let i = d > 0 ? all.first(where: { $0 > at }) ?? all.first : all.last(where: { $0 < at }) ?? all.last else { NSSound.beep(); return }
+        go(to: i)
+    }
+    override func underline(_ sender: Any?) { toggle(Style.underline, L("تحته خط", "Underline")) }
+    private func toggle(_ key: NSAttributedString.Key, _ name: String) {
+        let sel = selectedRange()
+        if sel.length == 0 {
+            let k = kind(at: sel.location)
+            guard k.takesEmphasis else { NSSound.beep(); return }
+            var b = typingAttributes[Style.bold] != nil, u = typingAttributes[Style.underline] != nil, x = typingAttributes[Style.strike] != nil
+            if key == Style.bold { b.toggle() } else if key == Style.strike { x.toggle() } else { u.toggle() }
+            var a = Style.editor(k, text: ns.substring(with: content(paragraph(at: sel.location))), paper: settings.paper)
+            a.merge(Style.marks(k, bold: b, underline: u, strike: x)) { $1 }
+            typingAttributes = a; return
+        }
+        let parts = (index(of: sel.location)...index(of: NSMaxRange(sel) - 1)).filter { blocks[$0].kind.takesEmphasis }
+            .map { NSIntersectionRange(content(paragraph(at: offsets[$0])), sel) }.filter { $0.length > 0 }
+        guard !parts.isEmpty else { NSSound.beep(); return }
+        var all = true
+        for r in parts { textStorage!.enumerateAttribute(key, in: r, options: []) { v, _, _ in if v == nil { all = false } } }
+        guard shouldChangeText(in: sel, replacementString: nil) else { return }
+        pending = nil
+        for r in parts { if all { textStorage!.removeAttribute(key, range: r) } else { textStorage!.addAttribute(key, value: true, range: r) } }
+        // Restyling turns the marks into the right font and line.
+        for r in parts { restyle(paragraph(at: r.location), kind(at: r.location)) }
+        didChangeText()
+        undoManager?.setActionName(name)
+        setSelectedRange(sel)
     }
 
     /// Changes the element of every selected paragraph.
@@ -292,7 +380,7 @@ final class PagedContainer: NSTextContainer {
                 default: break
                 }
             }
-            if e.keyCode == 53, typewriter { NSApp.sendAction(#selector(ScriptDocument.toggleFocus), to: nil, from: self); return }
+            if e.keyCode == 53, inFocus { NSApp.sendAction(#selector(ScriptDocument.toggleFocus), to: nil, from: self); return }
             // Shift-Return starts a new line inside the same element: verse, or a list in one speech.
             if e.keyCode == 36, plain == .shift { completion.hide(); super.insertText("\u{2028}", replacementRange: selectedRange()); return }
         }
@@ -331,7 +419,10 @@ final class PagedContainer: NSTextContainer {
             let now = content(paragraph(at: sel.location)), end = NSMaxRange(now)
             if sel.length == 0, sel.location < end, k == .action || k == .dialogue {
                 // Splitting a paragraph keeps its element on both sides.
-                super.insertText("\n", replacementRange: sel); return
+                super.insertText("\n", replacementRange: sel)
+                let rest = paragraph(at: selectedRange().location)
+                if bookmarked(rest) { textStorage!.removeAttribute(Style.bookmark, range: rest); changed() }
+                return
             }
             if sel.length == 0 { setSelectedRange(NSRange(location: end, length: 0)) }
             super.insertText("\n", replacementRange: selectedRange())
@@ -352,7 +443,16 @@ final class PagedContainer: NSTextContainer {
     }
     private func replace(_ c: NSRange, _ t: String) {
         guard ns.substring(with: c) != t else { return }
+        // A correction of the same length, such as a comma, keeps the block's bold and underline.
+        let e = c.length == (t as NSString).length && c.length > 0 ? Style.emphasis(in: textStorage!, c) : nil
+        let flag = bookmarked(paragraph(at: c.location))
         super.insertText(t, replacementRange: c)
+        if flag, !t.isEmpty { textStorage!.addAttribute(Style.bookmark, value: true, range: paragraph(at: c.location)); if e == nil { changed() } }
+        if let e = e {
+            let k = kind(at: c.location)
+            for a in [Style.bold, Style.underline, Style.strike] { textStorage!.removeAttribute(a, range: c) }
+            Style.apply(e, k, to: textStorage!, at: c.location); restyle(paragraph(at: c.location), k); changed()
+        }
         setSelectedRange(NSRange(location: c.location + (t as NSString).length, length: 0))
     }
     /// Sets one block's text as a single undoable edit. The checker's fixes use this.
@@ -377,7 +477,11 @@ final class PagedContainer: NSTextContainer {
         if s.finishes { step(Flow.onReturn) } else { showCompletions() }
     }
     override func resignFirstResponder() -> Bool { completion.hide(); return super.resignFirstResponder() }
-    override func mouseDown(with e: NSEvent) { completion.hide(); super.mouseDown(with: e) }
+    override func mouseDown(with e: NSEvent) {
+        completion.hide()
+        if lead == 1, convert(e.locationInWindow, from: nil).y < container.map.pageTop(0) - Self.pageGap { onTitlePage?(); return }
+        super.mouseDown(with: e)
+    }
 
     // MARK: Pasteboard
 
@@ -387,7 +491,7 @@ final class PagedContainer: NSTextContainer {
         guard sel.length > 0 else { return [] }
         return (index(of: sel.location)...index(of: NSMaxRange(sel) - 1)).compactMap { i in
             let c = content(paragraph(at: offsets[i])), r = NSIntersectionRange(c, sel)
-            return Block(blocks[i].kind, ns.substring(with: r).replacingOccurrences(of: "\u{2028}", with: "\n"))
+            return Block(blocks[i].kind, ns.substring(with: r).replacingOccurrences(of: "\u{2028}", with: "\n"), emphasis: blocks[i].kind.takesEmphasis && r.length > 0 ? Style.emphasis(in: textStorage!, r) : nil)
         }
     }
     override func copy(_ sender: Any?) {
@@ -407,7 +511,8 @@ final class PagedContainer: NSTextContainer {
         var b: [Block] = []
         if let d = pb.data(forType: Self.blockType) { b = (try? JSONDecoder().decode([Block].self, from: d)) ?? [] }
         if b.isEmpty, let s = pb.string(forType: .string) {
-            let t = s.trimmingCharacters(in: .newlines)
+            // Swift counts the two characters that end a Windows line as one, so they have to be made plain first.
+            let t = Script.plainLines(s).trimmingCharacters(in: .newlines)
             if !t.contains("\n") { insertText(t, replacementRange: selectedRange()); return }
             b = WordImport.readPlainText(t).blocks
         }
@@ -474,22 +579,31 @@ final class PagedContainer: NSTextContainer {
     // MARK: Drawing
 
     override func drawBackground(in dirty: NSRect) {
-        Theme.desk.setFill(); dirty.fill()
+        desk.setFill(); dirty.fill()
         guard let map = container?.map else { return }
         let g = Standard.page(settings.paper)
         var numbers: [Int: Int] = [:], n = 0
         if settings.sceneNumbers { for (i, b) in blocks.enumerated() where b.kind == .scene { n += 1; numbers[i] = n } }
+        func paper(_ sheet: NSRect) {
+            NSGraphicsContext.saveGraphicsState()
+            let s = NSShadow(); s.shadowColor = NSColor.black.withAlphaComponent(0.28); s.shadowBlurRadius = 9; s.shadowOffset = NSSize(width: 0, height: -2); s.set()
+            Theme.page.setFill(); sheet.fill()
+            NSGraphicsContext.restoreGraphicsState()
+        }
+        if lead == 1, dirty.minY < g.height + Self.pageGap {
+            paper(NSRect(x: 0, y: 0, width: g.width, height: g.height))
+            PageRenderer.drawTitlePage(titlePage, g, color: Theme.text)
+        }
         let caret = selectedRange().location, k = kind(at: caret), here = rect(ofParagraphAt: caret)
 
         for p in map.page(at: dirty.minY)...max(map.page(at: dirty.minY), min(map.count - 1, map.page(at: dirty.maxY))) where p < map.count {
             let sheet = NSRect(x: 0, y: map.pageTop(p), width: g.width, height: g.height)
-            Theme.page.setFill(); sheet.fill()
-            Theme.line.setStroke()
-            let edge = NSBezierPath(rect: sheet.insetBy(dx: 0.5, dy: 0.5)); edge.lineWidth = 1; edge.stroke()
+            paper(sheet)
             // Blue, because the app adds these and the writer did not.
             PageRenderer.drawFurniture(pages[p], number: p + 1, geometry: g, origin: sheet.origin, settings: settings, color: Theme.ink)
             for f in pages[p].fragments where f.lines.lowerBound == 0 {
                 if let s = numbers[f.block] { PageRenderer.drawSceneNumber(s, geometry: g, y: map.bodyTop(p) + f.y, x: 0, settings: settings, color: Theme.ink) }
+                if blocks.indices.contains(f.block), blocks[f.block].bookmark == true { PageRenderer.drawBookmark(at: NSPoint(x: 20, y: map.bodyTop(p) + f.y + 3)) }
             }
         }
 
@@ -505,7 +619,7 @@ final class PagedContainer: NSTextContainer {
         for x in [right + 5, left - 6] { NSRect(x: x, y: tick, width: 1.5, height: 8).fill() }
         guard !(k == .scene && settings.sceneNumbers) else { return }
         let label = NSAttributedString(string: Lang.isArabic ? k.arabicName : k.englishName, attributes: [
-            .font: Lang.isArabic ? Theme.font(Standard.headingFont, bold: false, 11.5) : NSFont.systemFont(ofSize: 10, weight: .medium), .foregroundColor: Theme.ink])
+            .font: NSFont.systemFont(ofSize: 10.5, weight: .medium), .foregroundColor: Theme.ink])
         label.draw(at: NSPoint(x: g.width - g.binding + 18, y: r.minY + 4))
     }
     override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); needsDisplay = true }

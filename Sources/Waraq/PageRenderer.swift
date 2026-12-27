@@ -33,7 +33,9 @@ import WaraqCore
     private var cache: [String: [Int]] = [:]
     /// Start offset of every line of the block.
     func lineStarts(_ b: Block) -> [Int] {
-        let k = b.kind.rawValue + "|" + b.text
+        var k = b.kind.rawValue + "|" + b.text
+        // Bold letters are wider, so they can move a line break.
+        for e in b.emphasis ?? [] where e.bold { k += "|\(e.start)+\(e.length)" }
         if let c = cache[k] { return c }
         if cache.count > 20_000 { cache.removeAll() }
         let v = BlockLayout(Style.printed(b, color: .black)).lines.map(\.location)
@@ -46,7 +48,7 @@ import WaraqCore
 @MainActor enum PageRenderer {
     static func pdf(_ script: Script) -> Data {
         let g = Standard.page(script.settings.paper), measurer = Measurer()
-        let pages = Paginator.paginate(script.blocks, lineCounts: measurer.counts(script.blocks))
+        let pages = Paginator.paginate(script.blocks, lineCounts: measurer.counts(script.blocks), marks: script.settings.pageMarks)
         let data = NSMutableData()
         var box = CGRect(x: 0, y: 0, width: g.width, height: g.height)
         let info = [kCGPDFContextTitle: script.titlePage.title, kCGPDFContextAuthor: script.titlePage.writersLine, kCGPDFContextCreator: "Waraq"] as CFDictionary
@@ -78,6 +80,13 @@ import WaraqCore
         }
         ctx.closePDF()
         return data as Data
+    }
+
+    /// A small ribbon in the outer margin. On screen only.
+    static func drawBookmark(at p: NSPoint) {
+        let b = NSBezierPath()
+        b.move(to: p); b.line(to: NSPoint(x: p.x + 9, y: p.y)); b.line(to: NSPoint(x: p.x + 9, y: p.y + 15)); b.line(to: NSPoint(x: p.x + 4.5, y: p.y + 11)); b.line(to: NSPoint(x: p.x, y: p.y + 15)); b.close()
+        Theme.ink.setFill(); b.fill()
     }
 
     /// The page number, «(يتبع)», and the repeated cue: everything on a page the writer did not type.

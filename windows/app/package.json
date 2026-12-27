@@ -1,0 +1,85 @@
+{
+  "name": "waraq",
+  "productName": "Waraq",
+  "version": "0.3.0",
+  "description": "Arabic screenwriting app",
+  "author": "StonerNoire",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "bundle": "esbuild src/app.js src/check-worker.js --bundle --outdir=dist --loader:.svg=text --target=chrome130 --minify",
+    "start": "npm run bundle && electron .",
+    "test": "npm run bundle && node test/run.js",
+    "dist": "npm run bundle && electron-builder --win --publish never"
+  },
+  "build": {
+    "appId": "com.waraq.app",
+    "productName": "Waraq",
+    "artifactName": "Waraq-Windows.${ext}",
+    "files": [
+      "main.js",
+      "preload.js",
+      "index.html",
+      "print.html",
+      "style.css",
+      "engine.wasm",
+      "dist/*.js",
+      "fonts/*",
+      "icon.ico"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "shortcutName": "Waraq",
+      "deleteAppDataOnUninstall": false,
+      "installerLanguages": [
+        "en_US",
+        "ar_SA"
+      ],
+      "multiLanguageInstaller": true,
+      "uninstallDisplayName": "Waraq",
+      "differentialPackage": false
+    },
+    "electronLanguages": [
+      "en-US",
+      "ar"
+    ],
+    "fileAssociations": [
+      {
+        "ext": "waraq",
+        "name": "Waraq Script",
+        "role": "Editor",
+        "icon": "icon.ico"
+      }
+    ],
+    "directories": {
+      "output": "out"
+    },
+    "publish": null
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "lucide-static": "^1.96.0",
+    "prosemirror-commands": "^1.7.3",
+    "prosemirror-history": "^1.5.3",
+    "prosemirror-keymap": "^1.2.3",
+    "prosemirror-model": "^1.26.0",
+    "prosemirror-state": "^1.4.4",
+    "prosemirror-transform": "^1.13.1",
+    "prosemirror-view": "^1.45.0"
+  }
+}

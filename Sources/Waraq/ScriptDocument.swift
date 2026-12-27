@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 import UniformTypeIdentifiers
 import WaraqCore
@@ -6,6 +7,8 @@ import WaraqCore
 struct SceneItem: Identifiable, Equatable {
     let id: UUID
     let index: Int, block: Int, page: Int, eighths: Int
+    /// In pages: 2.5 is halfway down the third page.
+    let start: Double, length: Double
     let heading: SceneHeading?
     let text: String
     let color: Int
@@ -13,7 +16,7 @@ struct SceneItem: Identifiable, Equatable {
 
 /// What the panels around the page need to know. The text view owns the script; this mirrors it.
 @MainActor final class EditorModel: ObservableObject {
-    enum Mode { case write, cards }
+    enum Mode: Int { case title, write, cards }
     enum Panel { case none, checker, characters }
 
     @Published var scenes: [SceneItem] = []
@@ -24,12 +27,24 @@ struct SceneItem: Identifiable, Equatable {
     @Published var scene = -1
     @Published var page = 1
     @Published var pageCount = 1
-    @Published var words = 0
+    @Published var overview = Overview()
+    /// Words when the script was opened, to show what this sitting added.
+    @Published var openingWords = 0
+    /// Where the insertion point is, in pages.
+    @Published var position = 0.0
+    @Published var zoom = 1.2
+    @Published var showTimeline = UserDefaults.standard.object(forKey: "ui.timeline") as? Bool ?? true { didSet { UserDefaults.standard.set(showTimeline, forKey: "ui.timeline") } }
+    @Published var typewriter = UserDefaults.standard.bool(forKey: "ui.typewriter") { didSet { UserDefaults.standard.set(typewriter, forKey: "ui.typewriter"); editor.typewriter = typewriter || focus } }
+    @Published var whitePaper = UserDefaults.standard.bool(forKey: "ui.whitePaper") { didSet { UserDefaults.standard.set(whitePaper, forKey: "ui.whitePaper"); editor.whitePaper = whitePaper } }
     @Published var mode: Mode = .write
     @Published var showNavigator = true
     @Published var panel: Panel = .none
     @Published var focus = false
-    @Published var editingTitlePage = false
+    /// The second pane beside the page, for reading one part of the script while writing another.
+    @Published var split = false
+    /// Goes up with every change to the script.
+    @Published var revision = 0
+    private var zoomBeforeSplit = 1.2
     @Published var titlePage = TitlePage()
     @Published var meta: [UUID: SceneMeta] = [:]
 
@@ -40,10 +55,12 @@ struct SceneItem: Identifiable, Equatable {
     init() {
         editor.onEdit = { [weak self] in self?.edited() }
         editor.onMove = { [weak self] in self?.moved() }
+        editor.onTitlePage = { [weak self] in self?.document?.showTitlePage(nil) }
+        editor.typewriter = typewriter; editor.whitePaper = whitePaper
     }
 
     func load(_ s: Script) {
-        titlePage = s.titlePage
+        titlePage = s.titlePage; editor.titlePage = s.titlePage
         meta = [:]
         var blocks = s.blocks
         for i in blocks.indices where blocks[i].kind == .scene {
@@ -52,7 +69,7 @@ struct SceneItem: Identifiable, Equatable {
             if let m = blocks[i].meta { meta[id] = m }
         }
         editor.load(blocks, settings: s.settings)
-        edited(); check()
+        edited(); check(); openingWords = overview.words
     }
     /// The script as it is saved and exported: blank lines left by editing are not part of it.
     var script: Script {
@@ -69,14 +86,16 @@ struct SceneItem: Identifiable, Equatable {
     }
 
     private func edited() {
+        revision += 1
         let live = Script(blocks: editor.blocks)
         let lengths = Paginator.eighths(live, pages: editor.pages, lineCounts: editor.lineCounts)
+        let spans = Paginator.spans(live, pages: editor.pages)
         var pageOf: [Int: Int] = [:]
         for (p, pg) in editor.pages.enumerated() { for f in pg.fragments where f.lines.lowerBound == 0 { pageOf[f.block] = p + 1 } }
         let items: [SceneItem] = live.sceneRanges.enumerated().map { n, r in
             let b = live.blocks[r.lowerBound], id = b.id ?? UUID()
             return SceneItem(id: id, index: n, block: r.lowerBound, page: pageOf[r.lowerBound] ?? 1, eighths: lengths[n],
-                             heading: heading(b.text), text: b.text, color: meta[id]?.color ?? 0)
+                             start: spans[n].start, length: spans[n].length, heading: heading(b.text), text: b.text, color: meta[id]?.color ?? 0)
         }
         // Publishing only real changes keeps typing from redrawing the panels.
         if items != scenes { scenes = items }
@@ -103,6 +122,9 @@ struct SceneItem: Identifiable, Equatable {
         if scene != s { scene = s }
         let p = (editor.pages.firstIndex { $0.fragments.last.map { $0.block >= b } ?? false } ?? 0) + 1
         if page != p { page = p }
+        var at = 0.0
+        if editor.pages.indices.contains(p - 1), let f = editor.pages[p - 1].fragments.last(where: { $0.block <= b }) { at = Double(p - 1) + f.y / Standard.bodyHeight }
+        if position != at { position = at }
     }
     func check() {
         let s = Script(blocks: editor.blocks)
@@ -110,8 +132,8 @@ struct SceneItem: Identifiable, Equatable {
         if i != issues { issues = i }
         let c = Report.characters(s)
         if c != characters { characters = c }
-        let w = s.blocks.reduce(0) { $0 + ArabicText.words($1.text) }
-        if w != words { words = w }
+        let o = Report.overview(s)
+        if o != overview { overview = o }
     }
 
     // MARK: Commands
@@ -143,17 +165,41 @@ struct SceneItem: Identifiable, Equatable {
     }
     func set(titlePage t: TitlePage) {
         guard t != titlePage else { return }
-        titlePage = t; document?.updateChangeCount(.changeDone)
+        titlePage = t; editor.titlePage = t; document?.updateChangeCount(.changeDone)
     }
     func change(_ f: (inout ScriptSettings) -> Void) {
         var s = editor.settings; f(&s)
         guard s != editor.settings else { return }
         editor.apply(settings: s); document?.updateChangeCount(.changeDone); edited()
     }
-    func setFocus(_ on: Bool) { focus = on; editor.typewriter = on; editor.window?.toolbar?.isVisible = !on; editor.window?.makeFirstResponder(editor) }
+    func setFocus(_ on: Bool) { focus = on; editor.inFocus = on; editor.typewriter = on || typewriter; editor.window?.toolbar?.isVisible = !on; editor.window?.makeFirstResponder(editor) }
     func open(scene i: Int) {
         guard scenes.indices.contains(i) else { return }
-        mode = .write; editor.go(to: scenes[i].block)
+        document?.showWriting(nil); editor.go(to: scenes[i].block)
+    }
+    /// Moves to the text at a position on the timeline.
+    func jump(to pos: Double) {
+        let p = min(max(0, Int(pos)), editor.pages.count - 1), y = (pos - Double(p)) * Standard.bodyHeight
+        guard editor.pages.indices.contains(p), let f = editor.pages[p].fragments.last(where: { $0.y <= y }) ?? editor.pages[p].fragments.first else { return }
+        document?.showWriting(nil); editor.go(to: f.block)
+    }
+    func setZoom(_ z: Double) {
+        let v = min(max(z, 0.5), 3)
+        editor.enclosingScrollView?.magnification = CGFloat(v)
+        if abs(zoom - v) > 0.001 { zoom = v }
+    }
+    func toggleSplit() {
+        if !split { zoomBeforeSplit = zoom }
+        split.toggle()
+        // The panes have their new widths on the next pass.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            guard let self = self, let s = self.editor.enclosingScrollView else { return }
+            if !self.split { self.setZoom(self.zoomBeforeSplit) } else if Double(s.frame.width) < Standard.page(self.editor.settings.paper).width * self.zoom + 40 { self.fitWidth() }
+        }
+    }
+    func fitWidth() {
+        guard let s = editor.enclosingScrollView else { return }
+        setZoom(Double(s.frame.width - 60) / Standard.page(editor.settings.paper).width)
     }
 }
 
@@ -161,6 +207,8 @@ struct SceneItem: Identifiable, Equatable {
     static let type = "com.waraq.script"
     let model = EditorModel()
     private var pendingScript: Script?
+    private var watchers = Set<AnyCancellable>()
+    private weak var elementPopup: NSPopUpButton?
 
     override class var autosavesInPlace: Bool { true }
     override class var readableTypes: [String] { [type] }
@@ -183,16 +231,16 @@ struct SceneItem: Identifiable, Equatable {
         // AppKit reads documents on the main thread unless canConcurrentlyReadDocuments says otherwise.
         assumeMain { if windowControllers.isEmpty { pendingScript = s } else { model.load(s) } }
     }
-    func start(with s: Script) { pendingScript = s }
+    func start(with s: Script) { pendingScript = s; model.titlePage = s.titlePage }
 
     override func makeWindowControllers() {
         model.document = self
-        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1240, height: 820), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1360, height: 880), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         w.minSize = NSSize(width: 760, height: 480)
         w.backgroundColor = Theme.panel; w.titlebarAppearsTransparent = true
-        w.toolbarStyle = .unifiedCompact; w.tabbingMode = .preferred
+        w.toolbarStyle = .expanded; w.tabbingMode = .preferred
         w.contentView = NSHostingView(rootView: RootView(model: model).environment(\.layoutDirection, Lang.direction))
-        let t = NSToolbar(identifier: "waraq.main"); t.delegate = self; t.displayMode = .iconOnly; t.allowsUserCustomization = false
+        let t = NSToolbar(identifier: "waraq.main.4"); t.delegate = self; t.displayMode = .iconAndLabel; t.allowsUserCustomization = true; t.autosavesConfiguration = true
         w.toolbar = t
         let c = NSWindowController(window: w)
         c.shouldCascadeWindows = true
@@ -202,6 +250,8 @@ struct SceneItem: Identifiable, Equatable {
         model.load(pendingScript ?? Self.blank); pendingScript = nil
         w.initialFirstResponder = model.editor
         DispatchQueue.main.async { [model] in if fresh { model.editor.startWriting() } else { w.makeFirstResponder(model.editor) } }
+        model.$kind.removeDuplicates().sink { [weak self] k in self?.elementPopup?.selectItem(at: ElementKind.allCases.firstIndex(of: k)!) }.store(in: &watchers)
+        model.$mode.removeDuplicates().sink { [weak self] m in self?.syncModeControl(m) }.store(in: &watchers)
         (NSApp.delegate as? AppDelegate)?.hideWelcome()
     }
     static var blank: Script { Script(blocks: [Block(.transition, "ظهور تدريجي:"), Block(.scene, "")]) }
@@ -209,9 +259,16 @@ struct SceneItem: Identifiable, Equatable {
     // MARK: Toolbar
 
     private static let nav = NSToolbarItem.Identifier("nav"), mode = NSToolbarItem.Identifier("mode"), check = NSToolbarItem.Identifier("check")
-    private static let people = NSToolbarItem.Identifier("people"), cover = NSToolbarItem.Identifier("cover"), share = NSToolbarItem.Identifier("export")
-    func toolbarDefaultItemIdentifiers(_ t: NSToolbar) -> [NSToolbarItem.Identifier] { [Self.nav, Self.cover, .flexibleSpace, Self.mode, .flexibleSpace, Self.people, Self.check, Self.share] }
-    func toolbarAllowedItemIdentifiers(_ t: NSToolbar) -> [NSToolbarItem.Identifier] { toolbarDefaultItemIdentifiers(t) }
+    private static let people = NSToolbarItem.Identifier("people"), element = NSToolbarItem.Identifier("element"), share = NSToolbarItem.Identifier("export")
+    private static let undoItem = NSToolbarItem.Identifier("undo"), redoItem = NSToolbarItem.Identifier("redo"), typing = NSToolbarItem.Identifier("typewriter")
+    private static let sheet = NSToolbarItem.Identifier("paper"), line = NSToolbarItem.Identifier("timeline"), focusItem = NSToolbarItem.Identifier("focus"), styles = NSToolbarItem.Identifier("styles"), splitItem = NSToolbarItem.Identifier("split"), marks = NSToolbarItem.Identifier("bookmarks"), showItem = NSToolbarItem.Identifier("show")
+    func toolbarDefaultItemIdentifiers(_ t: NSToolbar) -> [NSToolbarItem.Identifier] {
+        [Self.nav, Self.undoItem, Self.redoItem, Self.styles, Self.element, Self.marks, .flexibleSpace, Self.mode, .flexibleSpace, Self.splitItem, Self.showItem, Self.typing, Self.focusItem, Self.people, Self.check, Self.share]
+    }
+    func toolbarAllowedItemIdentifiers(_ t: NSToolbar) -> [NSToolbarItem.Identifier] {
+        var seen = Set<NSToolbarItem.Identifier>()
+        return (toolbarDefaultItemIdentifiers(t) + [Self.line, Self.sheet, .space, .flexibleSpace]).filter { seen.insert($0).inserted }
+    }
     func toolbar(_ t: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier, willBeInsertedIntoToolbar: Bool) -> NSToolbarItem? {
         func button(_ symbol: String, _ label: String, _ a: Selector) -> NSToolbarItem {
             let i = NSToolbarItem(itemIdentifier: id)
@@ -219,14 +276,47 @@ struct SceneItem: Identifiable, Equatable {
             i.target = self; i.action = a; i.isBordered = true
             return i
         }
+        func group(_ symbols: [String], _ labels: [String], _ title: String, _ a: Selector) -> NSToolbarItemGroup {
+            let g = NSToolbarItemGroup(itemIdentifier: id, images: zip(symbols, labels).map { NSImage(systemSymbolName: $0, accessibilityDescription: $1) ?? NSImage() }, selectionMode: .momentary, labels: labels, target: self, action: a)
+            g.label = title; g.toolTip = title
+            return g
+        }
         switch id {
         case Self.nav: return button("list.number", L("قائمة المشاهد", "Scene List"), #selector(toggleNavigator))
-        case Self.cover: return button("doc.richtext", L("صفحة العنوان", "Title Page"), #selector(editTitlePage))
-        case Self.people: return button("person.2", L("الشخصيات", "Characters"), #selector(toggleCharacters))
+        case Self.line: return button("timeline.selection", L("الخط الزمني", "Timeline"), #selector(toggleTimeline))
+        case Self.typing: return button("keyboard", L("آلة كاتبة", "Typewriter"), #selector(toggleTypewriter))
+        case Self.focusItem: return button("viewfinder", L("تركيز", "Focus"), #selector(toggleFocus))
+        case Self.sheet: return button("circle.lefthalf.filled", L("ورق أبيض", "White Paper"), #selector(toggleWhitePaper))
+        case Self.undoItem, Self.redoItem:
+            let undo = id == Self.undoItem
+            let i = button(undo ? "arrow.uturn.backward" : "arrow.uturn.forward", undo ? L("تراجع", "Undo") : L("إعادة", "Redo"), Selector((undo ? "undo:" : "redo:")))
+            i.target = nil
+            return i
+        case Self.styles: return group(["bold", "underline", "strikethrough"], [L("عريض", "Bold"), L("تحته خط", "Underline"), L("يتوسطه خط", "Strikethrough")], L("النمط", "Styles"), #selector(pickStyle))
+        case Self.marks: return group(["chevron.backward", "bookmark", "chevron.forward"], [L("السابقة", "Previous"), L("ضع علامة", "Add or Remove"), L("التالية", "Next")], L("العلامات", "Bookmarks"), #selector(pickBookmark))
+        case Self.splitItem: return button("rectangle.split.2x1", L("تقسيم", "Split"), #selector(toggleSplit))
+        case Self.showItem:
+            let i = NSMenuToolbarItem(itemIdentifier: id)
+            i.image = NSImage(systemSymbolName: "eye", accessibilityDescription: L("إظهار", "Show")); i.label = L("إظهار", "Show/Hide"); i.toolTip = i.label
+            i.menu = AppDelegate.showMenu(); i.showsIndicator = true
+            return i
+        case Self.element:
+            let p = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 150, height: 26), pullsDown: false)
+            for (n, k) in ElementKind.allCases.enumerated() {
+                let m = NSMenuItem(title: L(k.arabicName, k.englishName), action: #selector(pickElement), keyEquivalent: ""); m.tag = n; m.target = self
+                p.menu?.addItem(m)
+            }
+            p.selectItem(at: ElementKind.allCases.firstIndex(of: model.kind)!)
+            p.widthAnchor.constraint(equalToConstant: 150).isActive = true
+            elementPopup = p
+            let i = NSToolbarItem(itemIdentifier: id); i.view = p; i.label = L("العنصر", "Element"); i.toolTip = i.label
+            return i
+        case Self.people: return button("chart.bar", L("الإحصاءات", "Stats"), #selector(toggleCharacters))
         case Self.check: return button("checkmark.seal", L("المدقق", "Checker"), #selector(toggleChecker))
         case Self.mode:
-            let g = NSToolbarItemGroup(itemIdentifier: id, titles: [L("الكتابة", "Write"), L("البطاقات", "Cards")], selectionMode: .selectOne, labels: nil, target: self, action: #selector(pickMode(_:)))
-            g.setSelected(true, at: 0); g.label = L("طريقة العرض", "View")
+            let g = NSToolbarItemGroup(itemIdentifier: id, images: ["doc.richtext", "text.alignright", "rectangle.grid.2x2"].map { NSImage(systemSymbolName: $0, accessibilityDescription: nil) ?? NSImage() },
+                selectionMode: .selectOne, labels: [L("صفحة العنوان", "Title Page"), L("الكتابة", "Write"), L("البطاقات", "Cards")], target: self, action: #selector(pickMode(_:)))
+            g.setSelected(true, at: model.mode.rawValue); g.label = L("طريقة العرض", "View")
             return g
         case Self.share:
             let i = NSMenuToolbarItem(itemIdentifier: id)
@@ -236,9 +326,9 @@ struct SceneItem: Identifiable, Equatable {
         default: return nil
         }
     }
-    private func syncModeControl() {
+    private func syncModeControl(_ m: EditorModel.Mode) {
         let g = windowControllers.first?.window?.toolbar?.items.first { $0.itemIdentifier == Self.mode } as? NSToolbarItemGroup
-        g?.setSelected(true, at: model.mode == .write ? 0 : 1)
+        g?.setSelected(true, at: m.rawValue)
     }
 
     // MARK: Actions
@@ -246,20 +336,39 @@ struct SceneItem: Identifiable, Equatable {
     @objc func toggleNavigator(_ s: Any?) { model.showNavigator.toggle() }
     @objc func toggleChecker(_ s: Any?) { model.check(); model.panel = model.panel == .checker ? .none : .checker }
     @objc func toggleCharacters(_ s: Any?) { model.check(); model.panel = model.panel == .characters ? .none : .characters }
-    @objc func editTitlePage(_ s: Any?) { model.editingTitlePage = true }
-    @objc func pickMode(_ g: NSToolbarItemGroup) { model.editor.completion.hide(); model.mode = g.selectedIndex == 1 ? .cards : .write; if model.mode == .write { focusEditor() } }
-    @objc func showWriting(_ s: Any?) { model.mode = .write; syncModeControl(); focusEditor() }
-    @objc func showCards(_ s: Any?) { model.editor.completion.hide(); model.mode = .cards; syncModeControl() }
+    @objc func showTitlePage(_ s: Any?) { show(.title) }
+    @objc func toggleTimeline(_ s: Any?) { model.showTimeline.toggle() }
+    @objc func toggleTypewriter(_ s: Any?) { model.typewriter.toggle() }
+    @objc func toggleWhitePaper(_ s: Any?) { model.whitePaper.toggle() }
+    @objc func togglePageMarks(_ s: Any?) { model.change { $0.pageMarks.toggle() } }
+    @objc func fitWidth(_ s: Any?) { model.fitWidth() }
+    @objc func toggleSplit(_ s: Any?) { if model.focus { model.setFocus(false) }; showWriting(nil); model.toggleSplit() }
+    @objc func pickStyle(_ g: NSToolbarItemGroup) {
+        showWriting(nil); let e = model.editor
+        switch g.selectedIndex { case 0: e.toggleBold(nil); case 1: e.underline(nil); default: e.toggleStrike(nil) }
+    }
+    @objc func pickBookmark(_ g: NSToolbarItemGroup) {
+        showWriting(nil); let e = model.editor
+        switch g.selectedIndex { case 0: e.previousBookmark(nil); case 1: e.toggleBookmark(nil); default: e.nextBookmark(nil) }
+    }
+    private func show(_ m: EditorModel.Mode) {
+        model.editor.completion.hide()
+        if m != .write, model.focus { model.setFocus(false) }
+        if model.mode != m { model.mode = m }
+        if m == .write { focusEditor() } else { model.editor.window?.makeFirstResponder(nil) }
+    }
+    @objc func pickMode(_ g: NSToolbarItemGroup) { show(EditorModel.Mode(rawValue: g.selectedIndex) ?? .write) }
+    @objc func showWriting(_ s: Any?) { show(.write) }
+    @objc func showCards(_ s: Any?) { show(.cards) }
     @objc func toggleFocus(_ s: Any?) { showWriting(nil); model.setFocus(!model.focus) }
     @objc func pickElement(_ m: NSMenuItem) { showWriting(nil); model.editor.setKind(ElementKind.allCases[m.tag]) }
     @objc func toggleSceneNumbers(_ s: Any?) { model.change { $0.sceneNumbers.toggle() } }
     @objc func pickPaper(_ m: NSMenuItem) { model.change { $0.paper = Paper.allCases[m.tag] } }
     @objc func pickDigits(_ m: NSMenuItem) { model.change { $0.digits = DigitStyle.allCases[m.tag] } }
     @objc func fixAll(_ s: Any?) { model.fixAll() }
-    @objc func zoomIn(_ s: Any?) { zoom(1.15) }
-    @objc func zoomOut(_ s: Any?) { zoom(1 / 1.15) }
-    @objc func zoomReset(_ s: Any?) { model.editor.enclosingScrollView?.animator().magnification = 1.2 }
-    private func zoom(_ f: CGFloat) { if let v = model.editor.enclosingScrollView { v.animator().magnification = min(max(v.magnification * f, 0.5), 3) } }
+    @objc func zoomIn(_ s: Any?) { model.setZoom(model.zoom * 1.15) }
+    @objc func zoomOut(_ s: Any?) { model.setZoom(model.zoom / 1.15) }
+    @objc func zoomReset(_ s: Any?) { model.setZoom(1.2) }
     func focusEditor() { model.editor.window?.makeFirstResponder(model.editor) }
 
     override func validateMenuItem(_ m: NSMenuItem) -> Bool {
@@ -270,8 +379,14 @@ struct SceneItem: Identifiable, Equatable {
         case #selector(pickDigits): m.state = DigitStyle.allCases[m.tag] == s.digits ? .on : .off
         case #selector(pickElement): m.state = ElementKind.allCases[m.tag] == model.kind ? .on : .off
         case #selector(toggleFocus): m.state = model.focus ? .on : .off
+        case #selector(toggleSplit): m.state = model.split ? .on : .off
         case #selector(toggleNavigator): m.state = model.showNavigator ? .on : .off
         case #selector(showWriting): m.state = model.mode == .write ? .on : .off
+        case #selector(showTitlePage): m.state = model.mode == .title ? .on : .off
+        case #selector(toggleTimeline): m.state = model.showTimeline ? .on : .off
+        case #selector(toggleTypewriter): m.state = model.typewriter ? .on : .off
+        case #selector(toggleWhitePaper): m.state = model.whitePaper ? .on : .off
+        case #selector(togglePageMarks): m.state = s.pageMarks ? .on : .off
         case #selector(showCards): m.state = model.mode == .cards ? .on : .off
         case #selector(fixAll): return model.issues.contains { $0.fix != nil }
         default: return super.validateMenuItem(m)

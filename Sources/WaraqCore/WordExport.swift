@@ -41,9 +41,10 @@ public enum WordExport {
         var n = 0
         for (i, b) in s.blocks.enumerated() {
             var text = b.text
+            let styled = b.kind.takesEmphasis && b.emphasis != nil
             if b.kind == .scene { n += 1; if s.settings.sceneNumbers { text = localizedDigits("\(n)", s.settings.digits) + ". " + text } }
             let over = b.kind == .transition && Standard.alignment(of: b) == .start ? "<w:jc w:val=\"left\"/>" : ""
-            body += "<w:p><w:pPr><w:pStyle w:val=\"\(styleIDs[b.kind]!)\"/><w:bidi/>\(i == 0 ? "<w:spacing w:before=\"0\"/>" : "")\(over)</w:pPr>\(runs(text))</w:p>"
+            body += "<w:p><w:pPr><w:pStyle w:val=\"\(styleIDs[b.kind]!)\"/><w:bidi/>\(i == 0 ? "<w:spacing w:before=\"0\"/>" : "")\(over)</w:pPr>\(styled ? b.runs.map { runs($0.text, ($0.bold ? "<w:b/><w:bCs/>" : "") + ($0.strike ? "<w:strike/>" : "") + ($0.underline ? "<w:u w:val=\"single\"/>" : "")) }.joined() : runs(text))</w:p>"
         }
         body += "<w:sectPr><w:headerReference w:type=\"default\" r:id=\"rId2\"/>\(geometry)<w:pgNumType w:start=\"1\"/><w:titlePg/></w:sectPr>"
 

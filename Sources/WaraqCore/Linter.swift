@@ -143,7 +143,30 @@ public struct CharacterStats: Equatable {
     public let name: String
     public let speeches: Int, words: Int, scenes: Int
 }
+/// What the script is made of, for the statistics panel.
+public struct Overview: Equatable {
+    public var scenes = 0, interior = 0, exterior = 0, day = 0, night = 0, otherTime = 0
+    public var words = 0, dialogueWords = 0, actionWords = 0
+    public init() {}
+}
 public enum Report {
+    public static func overview(_ s: Script) -> Overview {
+        var o = Overview()
+        for b in s.blocks {
+            let n = ArabicText.words(b.text); o.words += n
+            switch b.kind {
+            case .dialogue: o.dialogueWords += n
+            case .action: o.actionWords += n
+            case .scene:
+                o.scenes += 1
+                guard let h = SceneHeading.parse(b.text) else { continue }
+                if h.prefix.hasPrefix(Vocabulary.interior) { o.interior += 1 } else { o.exterior += 1 }
+                switch DayPart(h.time) { case .day: o.day += 1; case .night: o.night += 1; default: o.otherTime += 1 }
+            default: break
+            }
+        }
+        return o
+    }
     public static func characters(_ s: Script) -> [CharacterStats] {
         var speeches: [String: Int] = [:], words: [String: Int] = [:], scenes: [String: Set<Int>] = [:], names: [String: String] = [:]
         var who = "", scene = 0

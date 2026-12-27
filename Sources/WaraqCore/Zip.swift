@@ -7,7 +7,11 @@ enum Zip {
     static func read(_ data: Data) throws -> [String: Data] {
         let d = [UInt8](data)
         func u16(_ i: Int) throws -> Int { guard i >= 0, i + 2 <= d.count else { throw Failure() }; return Int(d[i]) | Int(d[i + 1]) << 8 }
-        func u32(_ i: Int) throws -> Int { try u16(i) | (try u16(i + 2)) << 16 }
+        func u32(_ i: Int) throws -> Int {
+            // Nothing here is near 1 GB, and larger numbers would overflow where Int has 32 bits.
+            let hi = try u16(i + 2); guard hi < 0x4000 else { throw Failure() }
+            return try u16(i) | hi << 16
+        }
         guard d.count >= 22 else { throw Failure() }
         var e = d.count - 22
         while try u32(e) != 0x06054b50 { e -= 1; if e < 0 || e < d.count - 66000 { throw Failure() } }
@@ -38,7 +42,7 @@ enum Zip {
         func p16(_ v: Int, _ d: inout Data) { d.append(UInt8(v & 255)); d.append(UInt8(v >> 8 & 255)) }
         func p32(_ v: Int, _ d: inout Data) { p16(v & 0xFFFF, &d); p16(v >> 16 & 0xFFFF, &d) }
         for (name, body) in files {
-            let off = out.count, crc = Int(crc32(body)), n = Data(name.utf8)
+            let off = out.count, crc = Int(truncatingIfNeeded: crc32(body)), n = Data(name.utf8)
             func common(_ d: inout Data) {
                 p16(20, &d); p16(0x0800, &d); p16(0, &d); p16(0, &d); p16(0x5A21, &d)
                 p32(crc, &d); p32(body.count, &d); p32(body.count, &d); p16(n.count, &d); p16(0, &d)
@@ -61,7 +65,13 @@ enum Zip {
 
     /// RFC 1951.
     static func inflate(_ s: [UInt8], limit: Int) throws -> [UInt8] {
-        var out = [UInt8](); out.reserveCapacity(limit)
+        var out = [UInt8](); out.reserveCapacity(min(limit, 4_000_000)); try inflate(s, limit: limit, into: &out); return out
+    }
+    /// Whatever could be read before the data ran out or went wrong.
+    static func inflatePartly(_ s: [UInt8], limit: Int) -> [UInt8] {
+        var out = [UInt8](); out.reserveCapacity(min(limit, s.count * 4)); try? inflate(s, limit: limit, into: &out); return out
+    }
+    private static func inflate(_ s: [UInt8], limit: Int, into out: inout [UInt8]) throws {
         var pos = 0, bit = 0, buf = 0
         func bits(_ n: Int) throws -> Int {
             while bit < n { guard pos < s.count else { throw Failure() }; buf |= Int(s[pos]) << bit; pos += 1; bit += 8 }
@@ -96,7 +106,7 @@ enum Zip {
                 bit = 0; buf = 0
                 guard pos + 4 <= s.count else { throw Failure() }
                 let n = Int(s[pos]) | Int(s[pos + 1]) << 8; pos += 4
-                guard pos + n <= s.count else { throw Failure() }
+                guard pos + n <= s.count, out.count + n <= limit else { throw Failure() }
                 out += s[pos..<(pos + n)]; pos += n
             case let t where t < 3:
                 let ll: Huff, dd: Huff
@@ -120,7 +130,7 @@ enum Zip {
                 }
                 while true {
                     let y = try decode(ll)
-                    if y < 256 { out.append(UInt8(y)); continue }
+                    if y < 256 { guard out.count < limit else { throw Failure() }; out.append(UInt8(y)); continue }
                     if y == 256 { break }
                     guard y - 257 < 29 else { throw Failure() }
                     let n = lb[y - 257] + (try bits(le[y - 257]))
@@ -132,12 +142,11 @@ enum Zip {
             default: throw Failure()
             }
         }
-        return out
     }
 }
 
 func xmlEscape(_ s: String) -> String {
-    String(s.unicodeScalars.filter { $0.value >= 32 || $0 == "\n" || $0 == "\t" }.map(Character.init))
+    String(s.unicodeScalars.filter { $0.value >= 32 && $0.value != 0xFFFE && $0.value != 0xFFFF || $0 == "\n" || $0 == "\t" }.map(Character.init))
         .replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
         .replacingOccurrences(of: ">", with: "&gt;").replacingOccurrences(of: "\"", with: "&quot;")
 }

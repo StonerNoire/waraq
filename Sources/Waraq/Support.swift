@@ -30,12 +30,13 @@ enum Theme {
         }
         return NSColor(name: nil) { $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? c(dark) : c(light) }
     }
-    static let desk = dynamic(0xE3E6EA, 0x121417)
-    static let panel = dynamic(0xF3F5F7, 0x1A1D21)
-    static let page = dynamic(0xFFFFFF, 0x212429)
-    static let text = dynamic(0x14161A, 0xE9EAEC)
+    static let desk = dynamic(0xDDE1E6, 0x0F1114)
+    static let darkDesk = NSColor(srgbRed: 15 / 255, green: 17 / 255, blue: 20 / 255, alpha: 1)
+    static let panel = dynamic(0xF3F5F7, 0x1C1F24)
+    static let page = dynamic(0xFFFFFF, 0x2B2F36)
+    static let text = dynamic(0x14161A, 0xF1F2F4)
     static let muted = dynamic(0x5F6773, 0x969EAA)
-    static let line = dynamic(0xCDD2D9, 0x30353C)
+    static let line = dynamic(0xCDD2D9, 0x363B43)
     static let ink = dynamic(0x2142C7, 0x93A8FF)
     static let red = dynamic(0xC22F1D, 0xFF8A78)
     static let amber = dynamic(0x8F5A00, 0xF0B75A)
@@ -46,7 +47,8 @@ enum Theme {
         let ps = [Standard.bodyFont: "Amiri", Standard.headingFont: "ReemKufi", Standard.titleFont: "ArefRuqaa"][name] ?? name
         return NSFont(name: ps + (bold ? "-Bold" : "-Regular"), size: size) ?? .systemFont(ofSize: size, weight: bold ? .bold : .regular)
     }
-    static func kufi(_ size: CGFloat) -> Font { Font(font(Standard.headingFont, bold: false, size)) }
+    /// The interface speaks in the Mac's own typeface, which is SF Arabic for Arabic. The screenplay fonts stay on the page.
+    static func ui(_ size: CGFloat, _ w: Font.Weight = .semibold) -> Font { .system(size: size, weight: w) }
 }
 extension Color { init(_ c: NSColor) { self.init(nsColor: c) } }
 
@@ -54,6 +56,31 @@ extension Color { init(_ c: NSColor) { self.init(nsColor: c) } }
 enum Style {
     static let kind = NSAttributedString.Key("waraq.kind")
     static let id = NSAttributedString.Key("waraq.id")
+    static let bold = NSAttributedString.Key("waraq.bold")
+    static let underline = NSAttributedString.Key("waraq.underline")
+    static let strike = NSAttributedString.Key("waraq.strike")
+    static let bookmark = NSAttributedString.Key("waraq.bookmark")
+
+    static func marks(_ k: ElementKind, bold b: Bool, underline u: Bool, strike s: Bool) -> [NSAttributedString.Key: Any] {
+        let e = Standard.element(k)
+        var a: [NSAttributedString.Key: Any] = [:]
+        if b { a[bold] = true; a[.font] = Theme.font(e.font, bold: true, e.size) }
+        if u { a[underline] = true; a[.underlineStyle] = NSUnderlineStyle.single.rawValue }
+        if s { a[strike] = true; a[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
+        return a
+    }
+    static func apply(_ e: [Emphasis]?, _ k: ElementKind, to s: NSMutableAttributedString, at origin: Int) {
+        guard k.takesEmphasis else { return }
+        for x in e ?? [] where origin + x.end <= s.length { s.addAttributes(marks(k, bold: x.bold, underline: x.underline, strike: x.strike), range: NSRange(location: origin + x.start, length: x.length)) }
+    }
+    static func emphasis(in s: NSAttributedString, _ r: NSRange) -> [Emphasis]? {
+        var o: [Emphasis] = []
+        s.enumerateAttributes(in: r, options: []) { a, x, _ in
+            let b = a[bold] != nil, u = a[underline] != nil, k = a[strike] != nil
+            if b || u || k { o.append(Emphasis(start: x.location - r.location, length: x.length, bold: b, underline: u, strike: k)) }
+        }
+        return Emphasis.tidy(o, length: r.length)
+    }
 
     static func paragraph(_ k: ElementKind, align: Standard.Align, start: Double, end: Double, spaceBefore: Double) -> NSParagraphStyle {
         let e = Standard.element(k), p = NSMutableParagraphStyle()
@@ -78,9 +105,11 @@ enum Style {
     }
     static func printed(_ b: Block, color: NSColor) -> NSAttributedString {
         let e = Standard.element(b.kind)
-        return NSAttributedString(string: b.text.replacingOccurrences(of: "\n", with: "\u{2028}"), attributes: [
+        let s = NSMutableAttributedString(string: b.text.replacingOccurrences(of: "\n", with: "\u{2028}"), attributes: [
             .foregroundColor: color, .font: Theme.font(e.font, bold: e.bold, e.size),
             .paragraphStyle: paragraph(b.kind, align: Standard.alignment(of: b), start: 0, end: 0, spaceBefore: 0),
         ])
+        apply(b.emphasis, b.kind, to: s, at: 0)
+        return s
     }
 }

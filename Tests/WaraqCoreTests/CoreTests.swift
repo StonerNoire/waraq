@@ -21,10 +21,67 @@ final class CoreTests: XCTestCase {
         let t = try XCTUnwrap(Bundle.module.url(forResource: "Fixtures/reference-title", withExtension: "json"))
         XCTAssertEqual(s.titlePage, try JSONDecoder().decode(TitlePage.self, from: Data(contentsOf: t)))
     }
+    /// The imported script must break its pages where Word does. Line counts were measured with the same fonts.
+    func testReferencePagesMatchWord() throws {
+        let s = try reference()
+        guard let u = Bundle.module.url(forResource: "Fixtures/reference-lines", withExtension: "json") else { throw XCTSkip("no reference") }
+        let n = try JSONDecoder().decode([Int].self, from: Data(contentsOf: u))
+        XCTAssertEqual(n.count, s.blocks.count); XCTAssertFalse(s.settings.pageMarks)
+        let pages = Paginator.paginate(s.blocks, lineCounts: n, marks: s.settings.pageMarks)
+        for (i, p) in pages.enumerated() { let f = p.fragments[0]; print("LINT page", i + 1, f.block, f.lines, s.blocks[f.block].text.prefix(30).replacingOccurrences(of: "\n", with: "/")) }
+        XCTAssertEqual(pages.count, 18)
+        // Block and line at the top of every page, read off the Word file.
+        let tops = pages.map { [$0.fragments[0].block, $0.fragments[0].lines.lowerBound] }
+        XCTAssertEqual(tops, [[0, 0], [14, 0], [24, 2], [33, 5], [41, 0], [47, 3], [59, 0], [70, 0], [84, 0], [96, 6], [106, 0], [121, 0], [129, 5], [141, 0], [155, 0], [166, 0], [183, 0], [195, 0]])
+        let spans = Paginator.spans(s, pages: pages)
+        XCTAssertEqual(spans.count, 11)
+        for (a, b) in zip(spans, spans.dropFirst()) { XCTAssertEqual(a.start + a.length, b.start, accuracy: 1e-9) }
+        let o = Report.overview(s)
+        XCTAssertEqual([o.scenes, o.interior + o.exterior, o.day + o.night + o.otherTime], [11, 11, 11]); XCTAssertGreaterThan(o.dialogueWords, 0)
+    }
+    func testTitleSheetShiftsPages() {
+        let p = [Paginator.Page(), Paginator.Page()]
+        let a = PageMap(pages: p, paper: .letter, gap: 28), b = PageMap(pages: p, paper: .letter, gap: 28, lead: 1)
+        XCTAssertEqual(b.place(0, height: 23), a.place(0, height: 23) + b.stride); XCTAssertEqual(b.totalHeight, a.totalHeight + b.stride)
+        XCTAssertEqual(b.page(at: 10), 0); XCTAssertEqual(b.page(at: b.stride + 10), 0); XCTAssertEqual(b.page(at: 2 * b.stride + 10), 1)
+    }
+    func testEmphasis() throws {
+        let t = "قف مكانك الآن\nولا تتحرك", s = Script(blocks: [
+            B(.scene, "داخلي. مكتب - ليل"),
+            Block(.action, "صوت طرق عنيف على الباب.", emphasis: [Emphasis(start: 4, length: 3, bold: true), Emphasis(start: 8, length: 4, bold: true, underline: true)]),
+            B(.character, "منال"), Block(.dialogue, t, emphasis: [Emphasis(start: 3, length: 5, underline: true), Emphasis(start: 14, length: 3, bold: true)]),
+            Block(.centered, "النهاية", emphasis: [Emphasis(start: 0, length: 7, bold: true, underline: true)])])
+        XCTAssertEqual(s.blocks[3].runs.map(\.text).joined(), t)
+        XCTAssertEqual(try WordImport.read(WordExport.write(s)).blocks, s.blocks, "docx")
+        XCTAssertEqual(Fountain.parse(Fountain.write(s)).blocks, s.blocks, "fountain")
+        XCTAssertEqual(try FDX.read(FDX.write(s)).blocks, s.blocks, "fdx")
+        XCTAssertEqual(try Script.decode(s.encoded()), s)
+        // Fountain has no strikeout; the others keep it. Bookmarks live only in Waraq's own files.
+        var k = s; k.blocks[1].emphasis = [Emphasis(start: 0, length: 3, bold: true, strike: true), Emphasis(start: 4, length: 3, strike: true)]
+        XCTAssertEqual(try WordImport.read(WordExport.write(k)).blocks, k.blocks)
+        XCTAssertEqual(try FDX.read(FDX.write(k)).blocks, k.blocks)
+        XCTAssertNil(Fountain.parse(Fountain.write(k)).blocks[1].emphasis?.first { $0.strike })
+        k.blocks[1].bookmark = true
+        XCTAssertEqual(try Script.decode(k.encoded()), k)
+        let e = Emphasis.tidy([Emphasis(start: 0, length: 5, bold: true), Emphasis(start: 5, length: 90, bold: true), Emphasis(start: 2, length: 0, underline: true)], length: 9)
+        XCTAssertEqual(e, [Emphasis(start: 0, length: 9, bold: true)])
+        XCTAssertNil(Emphasis.tidy([Emphasis(start: 20, length: 3, bold: true)], length: 9))
+    }
+    /// Files Waraq wrote come back element for element, even where the wording alone would mislead.
+    func testOwnWordFilesAreExact() throws {
+        let s = Script(blocks: [B(.action, "داخلي. ليست عنوانًا - ليل"), B(.scene, "سطح"), B(.dialogue, "سطر وحيد"), B(.character, "منال (تابع)"), B(.shot, "يد منال"), B(.character, "عمر")])
+        XCTAssertEqual(try WordImport.read(WordExport.write(s)).blocks, s.blocks)
+    }
+    func testOldSettingsOpen() throws {
+        let d = Data(#"{"version":1,"titlePage":{"title":"","format":"","credit":"","writers":[],"writersAreTeam":false,"basedOn":"","draft":"","date":"","contact":""},"settings":{"paper":"a4","digits":"latin","sceneNumbers":true},"blocks":[]}"#.utf8)
+        let s = try Script.decode(d)
+        XCTAssertEqual(s.settings.paper, .a4); XCTAssertTrue(s.settings.sceneNumbers); XCTAssertTrue(s.settings.pageMarks)
+    }
     func testReferenceRoundTrips() throws {
         let s = try reference()
         XCTAssertEqual(try WordImport.read(WordExport.write(s)), s, "docx")
-        XCTAssertEqual(Fountain.parse(Fountain.write(s)), s, "fountain")
+        let f = Fountain.parse(Fountain.write(s))
+        XCTAssertEqual(f.blocks, s.blocks, "fountain"); XCTAssertEqual(f.titlePage, s.titlePage, "fountain")
         XCTAssertEqual(try FDX.read(FDX.write(s)).blocks, s.blocks, "fdx")
         XCTAssertEqual(try Script.decode(s.encoded()), s, "native")
         for (n, d) in [("ref.docx", WordExport.write(s)), ("ref.fdx", FDX.write(s)), ("ref.fountain", Data(Fountain.write(s).utf8)), ("ref.json", try s.encoded())] {
@@ -169,6 +226,66 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(s.blocks.map(\.text), ["ظهور تدريجي:", "ج", "3", "أ", "1", "ب", "2", "اختفاء تدريجي.", "النهاية"])
         s.moveScene(from: 0, to: 3)
         XCTAssertEqual(s.blocks.map(\.text), ["ظهور تدريجي:", "أ", "1", "ب", "2", "ج", "3", "اختفاء تدريجي.", "النهاية"])
+    }
+    // MARK: PDF, text encodings and damaged files
+
+    private func fixture(_ n: String, _ e: String) throws -> Data {
+        guard let u = Bundle.module.url(forResource: "Fixtures/" + n, withExtension: e) else { throw XCTSkip("\(n).\(e) not present") }
+        return try Data(contentsOf: u)
+    }
+    /// The same script printed by Waraq and by a word processor comes back whole.
+    func testPDFImport() throws {
+        let want = try Script.decode(fixture("sample", "waraq"))
+        for n in ["sample", "sample-word"] {
+            let got = try Import.read(fixture(n, "pdf"), ext: "pdf")
+            XCTAssertEqual(got.blocks.map(\.text), want.blocks.map(\.text), n); XCTAssertEqual(got.blocks.map(\.kind), want.blocks.map(\.kind), n)
+            XCTAssertEqual(got.titlePage.title, want.titlePage.title); XCTAssertEqual(got.titlePage.writers, want.titlePage.writers)
+        }
+    }
+    func testReferencePDFMatchesWord() throws {
+        let a = try reference(), b = try Import.read(fixture("reference", "pdf"), ext: "pdf")
+        func composed(_ s: Script) -> [String] { s.blocks.map { $0.text.precomposedStringWithCanonicalMapping } }
+        XCTAssertEqual(composed(a), composed(b)); XCTAssertEqual(a.blocks.map(\.kind), b.blocks.map(\.kind))
+    }
+    func testEncodings() throws {
+        let t = "داخلي. غرفة - ليل\r\n\r\nضوء خافت.\r\n\r\nمنال\r\n(هامسة)\r\nمن هناك؟\r\n\r\nفريد\r\nأنا، يا منال.\r\n", want = WordImport.readPlainText(t).blocks
+        XCTAssertEqual(want.map(\.kind), [.scene, .action, .character, .parenthetical, .dialogue, .character, .dialogue])
+        func wide(_ big: Bool) -> [UInt8] { t.utf16.flatMap { big ? [UInt8($0 >> 8), UInt8($0 & 255)] : [UInt8($0 & 255), UInt8($0 >> 8)] } }
+        for (n, b) in [("UTF-8 mark", [0xEF, 0xBB, 0xBF] + Array(t.utf8)), ("UTF-16", [0xFF, 0xFE] + wide(false)), ("big-endian", [0xFE, 0xFF] + wide(true)), ("no mark", wide(false))] as [(String, [UInt8])] {
+            XCTAssertEqual(try Import.read(Data(b), ext: "txt").blocks, want, n)
+        }
+        // «منال: لا.» twice, in Windows Arabic.
+        let old: [UInt8] = [0xE3, 0xE4, 0xC7, 0xE1, 0x3A, 0x20, 0xE1, 0xC7, 0x2E, 0x0A]
+        XCTAssertEqual(try Import.read(Data(old + old), ext: "txt").blocks, [B(.character, "منال"), B(.dialogue, "لا."), B(.character, "منال"), B(.dialogue, "لا.")])
+    }
+    func testWrongFilesSayWhy() throws {
+        func reason(_ d: Data, _ e: String) -> ImportError? { do { _ = try Import.read(d, ext: e); return nil } catch { return error as? ImportError } }
+        let ole = Data([0xD0, 0xCF, 0x11, 0xE0] + [UInt8](repeating: 0, count: 600)), pdf = try fixture("sample", "pdf")
+        XCTAssertEqual(reason(Data(), "docx"), .empty); XCTAssertEqual(reason(Data("  \n".utf8), "txt"), .empty); XCTAssertEqual(reason(ole, "docx"), .oldWord)
+        XCTAssertEqual(reason(ole + Data("EncryptedPackage".utf16.flatMap { [UInt8($0), 0] }), "docx"), .locked); XCTAssertEqual(reason(Data("{\\rtf1}".utf8), "rtf"), .oldWord)
+        XCTAssertEqual(reason(Data(repeating: 0, count: 300), "txt"), .unreadable); XCTAssertEqual(reason(pdf.prefix(pdf.count / 2), "pdf"), .damaged)
+        XCTAssertEqual(reason(Data("<!DOCTYPE a [<!ENTITY b \"c\">]><FinalDraft>&b;</FinalDraft>".utf8), "fdx"), .unreadable)
+        XCTAssertNil(reason(pdf, "docx"), "a PDF with the wrong name still opens")
+    }
+    func testDamagedFilesNeverCrash() throws {
+        let s = try Script.decode(fixture("sample", "waraq")); var x: UInt64 = 7
+        func next(_ n: Int) -> Int { x ^= x << 13; x ^= x >> 7; x ^= x << 17; return Int(x % UInt64(max(1, n))) }
+        for (e, d) in [("docx", WordExport.write(s)), ("fdx", FDX.write(s)), ("fountain", Data(Fountain.write(s).utf8)), ("pdf", try fixture("sample", "pdf"))] {
+            for _ in 0..<25 {
+                var b = [UInt8](d)
+                for _ in 0..<(1 + next(8)) { if next(3) == 0 { let i = next(b.count); b.removeSubrange(i..<min(b.count, i + 1 + next(90))) } else { b[next(b.count)] = UInt8(next(256)) } }
+                if let r = try? Import.read(Data(b), ext: e) { _ = Linter.check(r); _ = WordExport.write(r) }
+            }
+        }
+    }
+    func testHiddenCharacters() throws {
+        XCTAssertEqual(Script.plainLines("أ\r\nب\rج\u{2028}د\u{0}\u{1F}\u{B}هـ"), "أ\nب\nج\nد\nهـ")
+        let s = Script(blocks: [B(.dialogue, "سطر\u{B}آخر\u{1}")]), t = try Script.decode(s.encoded()); XCTAssertEqual(t.blocks[0].text, "سطر\nآخر")
+        for (e, d) in [("docx", WordExport.write(s)), ("fdx", FDX.write(s))] { XCTAssertNoThrow(try Import.read(d, ext: e), e) }
+    }
+    func testFountainKeepsStars() {
+        let t = "سعر * الكيلو * ٢ / ٣ و_هكذا_ \\", s = Script(blocks: [B(.action, "تمشي " + t), Block(.action, "تمشي 🎬 ببطء", emphasis: [Emphasis(start: 5, length: 1, bold: true)])])
+        let r = Fountain.parse(Fountain.write(s)); XCTAssertEqual(r.blocks.map(\.text), s.blocks.map(\.text)); XCTAssertEqual(r.blocks[1].emphasis?.first?.length, 2)
     }
     func testGarbageInput() {
         XCTAssertThrowsError(try WordImport.read(Data("not a zip".utf8))); XCTAssertThrowsError(try FDX.read(Data("<a/>".utf8)))

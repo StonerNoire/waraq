@@ -48,7 +48,7 @@ An opening «ظهور تدريجي:» sits on the right. The film's title is Are
 - A heading never ends a page.
 - A character's name never separates from the speech.
 - Action of up to four lines stays whole.
-- A speech that crosses a page carries «(يتبع)» at the bottom and the name with «(تابع)» at the top. * The reference script has several speeches that cross pages with no mark.
+- A speech that crosses a page carries «(يتبع)» at the bottom and the name with «(تابع)» at the top. * The reference script has several speeches that cross pages with no mark. Imported Word scripts that never used these marks keep them off, so their pages stay where Word broke them.
 
 ## Credits *
 

@@ -23,7 +23,7 @@ public struct Paginator {
     static let height = Standard.bodyHeight
 
     /// `lineCounts[i]` is how many lines block `i` occupies at its own width.
-    public static func paginate(_ blocks: [Block], lineCounts: [Int]) -> [Page] {
+    public static func paginate(_ blocks: [Block], lineCounts: [Int], marks: Bool = true) -> [Page] {
         precondition(blocks.count == lineCounts.count)
         var pages = [Page()], y = 0.0, cue = ""
         let eps = 0.01
@@ -50,13 +50,14 @@ public struct Paginator {
         func need(_ i: Int) -> Double {
             var h = 0.0, j = i
             while true {
-                if canSplit(j) && !keepsWithNext(j) { return h + Double(blocks[j].kind == .dialogue ? 3 : 2) * lh }
+                if canSplit(j) && !keepsWithNext(j) { return h + Double(blocks[j].kind == .dialogue && marks ? 3 : 2) * lh }
                 h += Double(max(1, lineCounts[j])) * lh
                 guard keepsWithNext(j), h < height else { return h }
                 j += 1; h += space(j)
             }
         }
-        func newPage(speechContinues: Bool) {
+        func newPage(speechContinues speech: Bool) {
+            let speechContinues = speech && marks
             if speechContinues { pages[pages.count - 1].moreY = y }
             pages.append(Page()); y = 0
             if speechContinues {
@@ -86,7 +87,7 @@ public struct Paginator {
                 }
                 let speech = kind == .dialogue && (i > 0 && blocks[i - 1].kind.isSpeech)
                 // At least two lines on each side of the break.
-                let take = max(1, min(fit - (speech ? 1 : 0), left - (left > 3 ? 2 : 1)))
+                let take = max(1, min(fit - (speech && marks ? 1 : 0), left - (left > 3 ? 2 : 1)))
                 pages[pages.count - 1].fragments.append(Fragment(block: i, lines: start..<(start + take), y: top))
                 start += take
                 y = top + Double(take) * lh
@@ -97,6 +98,18 @@ public struct Paginator {
         return pages
     }
 
+    /// Where each scene starts and how long it is, in pages: 2.5 is halfway down the third page.
+    public static func spans(_ script: Script, pages: [Page]) -> [(start: Double, length: Double)] {
+        var at = [Int: Double](), end = 0.0
+        for (p, page) in pages.enumerated() { for f in page.fragments {
+            if f.lines.lowerBound == 0 { at[f.block] = Double(p) + f.y / height }
+            end = Double(p) + (f.y + Double(f.lines.count) * lh) / height
+        } }
+        return script.sceneRanges.map { r in
+            let a = at[r.lowerBound] ?? 0
+            return (a, max(0, (r.upperBound < script.blocks.count ? at[r.upperBound] ?? end : end) - a))
+        }
+    }
     /// Scene length in eighths of a page, the unit production schedules use.
     public static func eighths(_ script: Script, pages: [Page], lineCounts: [Int]) -> [Int] {
         var start = [Int: Double]()

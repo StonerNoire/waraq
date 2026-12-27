@@ -4,13 +4,16 @@
 # which come without the PackageDescription module.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-ARCH="${ARCH:-$(uname -m)}"
+# One app for Intel and Apple silicon. ARCHS=x86_64 builds only the Intel half, which is quicker.
+ARCHS="${ARCHS:-x86_64 arm64}"
 T="$(mktemp -d)"
 echo "Tools: $(xcode-select -p)"
 swiftc --version 2>&1
 
 # Try the default SDK, then any other installed one, optimized first and then plain.
-build() { # sdk, optimization
+build() { # sdk, optimization, processor
+  local ARCH="$3" T="$T/$3"
+  mkdir -p "$T"
   local flags=(-sdk "$1" -target "$ARCH-apple-macosx12.0" -module-cache-path "$T/cache" -swift-version 5 "$2" -wmo -suppress-warnings)
   swiftc "${flags[@]}" -parse-as-library -module-name WaraqCore -emit-module -emit-module-path "$T/WaraqCore.swiftmodule" \
     -c Sources/WaraqCore/*.swift -o "$T/WaraqCore.o" &&
@@ -27,7 +30,12 @@ for o in -O -Onone; do
     case "$SEEN" in *" $o$s "*) continue ;; esac
     SEEN="$SEEN$o$s "
     echo "Trying $s $o"
-    if build "$s" "$o"; then DONE=1; break 2; fi
+    ok=1; parts=()
+    for a in $ARCHS; do
+      echo "Building for $a"
+      if build "$s" "$o" "$a"; then parts+=("$T/$a/Waraq"); else ok=""; break; fi
+    done
+    if [ -n "$ok" ] && lipo -create "${parts[@]}" -output "$T/Waraq"; then DONE=1; break 2; fi
   done
 done
 [ -n "$DONE" ] || { echo "error: Waraq could not be built with any of Apple's kits on this Mac."; exit 1; }
@@ -38,4 +46,5 @@ cp "$T/Waraq" "$APP/Contents/MacOS/Waraq"
 cp Resources/Info.plist "$APP/Contents/"
 cp -R Resources/Fonts Resources/ar.lproj Resources/en.lproj Resources/Waraq.icns "$APP/Contents/Resources/"
 codesign --force --sign - "$APP"
+echo "Runs on: $(lipo -archs "$APP/Contents/MacOS/Waraq")"
 echo "Built $APP"

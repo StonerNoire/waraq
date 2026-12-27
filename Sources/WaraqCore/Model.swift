@@ -4,6 +4,9 @@ import Foundation
 public enum ElementKind: String, Codable, CaseIterable {
     case scene, action, character, parenthetical, dialogue, transition, shot, centered
 
+    /// Headings, names and transitions have one fixed look. Emphasis belongs to the writing itself.
+    public var takesEmphasis: Bool { self == .action || self == .dialogue || self == .parenthetical || self == .centered }
+
     public var arabicName: String {
         switch self {
         case .scene: return "عنوان مشهد"
@@ -49,9 +52,13 @@ public struct Block: Codable, Equatable {
     public var text: String
     public var id: UUID?
     public var meta: SceneMeta?
+    /// Bold, underlined and struck-out stretches. nil when there are none.
+    public var emphasis: [Emphasis]?
+    /// true where the writer left a bookmark. Never printed.
+    public var bookmark: Bool?
 
-    public init(_ kind: ElementKind, _ text: String, id: UUID? = nil, meta: SceneMeta? = nil) {
-        self.kind = kind; self.text = text; self.id = id; self.meta = meta
+    public init(_ kind: ElementKind, _ text: String, id: UUID? = nil, meta: SceneMeta? = nil, emphasis: [Emphasis]? = nil, bookmark: Bool? = nil) {
+        self.kind = kind; self.text = text; self.id = id; self.meta = meta; self.bookmark = bookmark; self.emphasis = Emphasis.tidy(emphasis, length: text.utf16.count)
     }
 }
 
@@ -85,7 +92,17 @@ public struct ScriptSettings: Codable, Equatable {
     public var paper: Paper = .letter
     public var digits: DigitStyle = .arabic
     public var sceneNumbers = false
+    /// «(يتبع)» and «(تابع)» where a speech crosses a page. Off for Word scripts that never used them, so their pages stay put.
+    public var pageMarks = true
     public init() {}
+    /// Settings added after a file was saved take their defaults, so older scripts keep opening.
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        paper = try c.decodeIfPresent(Paper.self, forKey: .paper) ?? .letter
+        digits = try c.decodeIfPresent(DigitStyle.self, forKey: .digits) ?? .arabic
+        sceneNumbers = try c.decodeIfPresent(Bool.self, forKey: .sceneNumbers) ?? false
+        pageMarks = try c.decodeIfPresent(Bool.self, forKey: .pageMarks) ?? true
+    }
 }
 
 public struct Script: Codable, Equatable {
@@ -102,7 +119,27 @@ public struct Script: Codable, Equatable {
         e.outputFormatting = [.prettyPrinted, .sortedKeys]
         return try e.encode(self)
     }
-    public static func decode(_ data: Data) throws -> Script { try JSONDecoder().decode(Script.self, from: data) }
+    public static func decode(_ data: Data) throws -> Script { try JSONDecoder().decode(Script.self, from: data).tidied() }
+    /// One kind of line end and no invisible control characters, which text copied from other programs can carry.
+    func tidied() -> Script {
+        var s = self
+        for (i, b) in blocks.enumerated() { let t = Script.plainLines(b.text); if t.utf16.count != b.text.utf16.count || t != b.text { s.blocks[i].text = t; s.blocks[i].emphasis = Emphasis.tidy(b.emphasis, length: t.utf16.count) } }
+        return s
+    }
+    public static func plainLines(_ t: String) -> String {
+        guard t.unicodeScalars.contains(where: { $0.value < 32 && $0 != "\n" && $0 != "\t" || [0x7F, 0x85, 0x2028, 0x2029, 0xFFFE, 0xFFFF].contains($0.value) }) else { return t }
+        var o = String.UnicodeScalarView(), last: UInt32 = 0
+        for c in t.unicodeScalars {
+            switch c.value {
+            case 10: if last != 13 { o.append(c) }
+            case 11, 12, 13, 0x85, 0x2028, 0x2029: o.append("\n")
+            case 0..<9, 14..<32, 0x7F, 0xFFFE, 0xFFFF: break
+            default: o.append(c)
+            }
+            last = c.value
+        }
+        return String(o)
+    }
 
     /// Index ranges of scenes. A range starts at its heading; material before the first heading is not in any scene.
     public var sceneRanges: [Range<Int>] {

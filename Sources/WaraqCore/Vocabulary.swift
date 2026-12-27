@@ -163,3 +163,16 @@ public struct Cue: Equatable {
         return c
     }
 }
+
+/// The light a scene is shot in, for icons and schedules.
+public enum DayPart {
+    case day, night, edge, unknown
+    public init(_ time: String) {
+        switch time {
+        case "نهار", "صباح", "ظهر", "عصر": self = .day
+        case "ليل", "مساء": self = .night
+        case "فجر", "غروب": self = .edge
+        default: self = .unknown
+        }
+    }
+}

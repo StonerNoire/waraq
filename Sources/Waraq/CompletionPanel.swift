@@ -58,7 +58,7 @@ import WaraqCore
     func numberOfRows(in t: NSTableView) -> Int { items.count }
     func tableView(_ t: NSTableView, viewFor c: NSTableColumn?, row: Int) -> NSView? {
         let cell = NSTableCellView(), f = NSTextField(labelWithString: items[row].label)
-        f.font = Theme.font(Standard.bodyFont, bold: false, 15); f.alignment = .right; f.baseWritingDirection = .rightToLeft
+        f.font = .systemFont(ofSize: 13.5); f.alignment = .right; f.baseWritingDirection = .rightToLeft
         f.lineBreakMode = .byTruncatingTail; f.translatesAutoresizingMaskIntoConstraints = false
         cell.addSubview(f); cell.textField = f
         NSLayoutConstraint.activate([

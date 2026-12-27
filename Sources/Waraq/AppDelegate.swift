@@ -54,32 +54,26 @@ enum PDFPrinter {
     @objc func newScript(_ s: Any?) { NSDocumentController.shared.newDocument(s) }
     @objc func importScript(_ s: Any?) {
         let p = NSOpenPanel()
-        p.allowedContentTypes = ["docx", "fdx", "fountain", "hekaya", "txt"].compactMap { UTType(filenameExtension: $0) }
-        p.message = L("اختر ملف وورد أو فاينل درافت أو فاونتن أو حكاية أو نصًا عاديًا", "Choose a Word, Final Draft, Fountain, Hekaya or plain text file")
+        p.allowedContentTypes = Import.extensions.compactMap { UTType(filenameExtension: $0) }
+        p.message = L("اختر ملف وورد أو PDF أو فاينل درافت أو فاونتن أو حكاية أو نصًا عاديًا", "Choose a Word, PDF, Final Draft, Fountain, Hekaya or plain text file")
         p.prompt = L("استيراد", "Import")
         guard p.runModal() == .OK, let u = p.url else { return }
         importFile(u)
     }
     func importFile(_ u: URL) {
         do {
-            let d = try Data(contentsOf: u), script: Script
-            switch u.pathExtension.lowercased() {
-            case "docx": script = try WordImport.read(d)
-            case "fdx": script = try FDX.read(d)
-            case "fountain", "hekaya": script = Fountain.parse(String(decoding: d, as: UTF8.self))
-            default: script = WordImport.readPlainText(String(data: d, encoding: .utf8) ?? String(data: d, encoding: .utf16) ?? String(decoding: d, as: UTF8.self))
-            }
-            guard !script.blocks.isEmpty else { throw ImportError.unreadable }
+            let script = try Import.read(Data(contentsOf: u), ext: u.pathExtension)
             let doc = try ScriptDocument(type: ScriptDocument.type)
             doc.start(with: script)
             NSDocumentController.shared.addDocument(doc)
             doc.makeWindowControllers(); doc.showWindows(); doc.updateChangeCount(.changeDone)
             // Show straight away what the imported script needs.
-            if doc.model.issues.contains(where: { $0.severity != .note }) { doc.model.panel = .checker }
+            if doc.model.issues.contains(where: { $0.severity == .error }) { doc.model.panel = .checker }
         } catch {
             let a = NSAlert()
             a.messageText = L("تعذّر استيراد «\(u.lastPathComponent)»", "“\(u.lastPathComponent)” can't be imported")
-            a.informativeText = L("لم يُعثر على نص سيناريو في الملف. إن كان ملف وورد قديمًا (doc) فاحفظه بصيغة docx ثم أعد المحاولة.", "No script text was found in it. If it is an old Word .doc file, save it as .docx and try again.")
+            let e = error as? ImportError
+            a.informativeText = e.map { L($0.arabic, $0.english) } ?? error.localizedDescription
             a.runModal()
         }
     }
@@ -111,6 +105,15 @@ enum PDFPrinter {
         let m = NSMenu(title: L("تصدير", "Export"))
         for (t, a) in [(L("PDF…", "PDF…"), #selector(ScriptDocument.exportPDF)), (L("وورد (docx)…", "Word (docx)…"), #selector(ScriptDocument.exportWord)),
                        (L("فاينل درافت (fdx)…", "Final Draft (fdx)…"), #selector(ScriptDocument.exportFDX)), (L("فاونتن (fountain)…", "Fountain…"), #selector(ScriptDocument.exportFountain))] {
+            m.addItem(withTitle: t, action: a, keyEquivalent: "")
+        }
+        return m
+    }
+
+    static func showMenu() -> NSMenu {
+        let m = NSMenu(title: L("إظهار", "Show/Hide"))
+        for (t, a) in [(L("قائمة المشاهد", "Scene List"), #selector(ScriptDocument.toggleNavigator)), (L("الخط الزمني", "Timeline"), #selector(ScriptDocument.toggleTimeline)),
+                       (L("ترقيم المشاهد", "Scene Numbers"), #selector(ScriptDocument.toggleSceneNumbers)), (L("ورق أبيض دائمًا", "Always White Paper"), #selector(ScriptDocument.toggleWhitePaper))] {
             m.addItem(withTitle: t, action: a, keyEquivalent: "")
         }
         return m
@@ -161,6 +164,10 @@ enum PDFPrinter {
             add(m, L("لصق", "Paste"), #selector(NSText.paste(_:)), "v")
             add(m, L("تحديد الكل", "Select All"), #selector(NSText.selectAll(_:)), "a")
             m.addItem(sep())
+            add(m, L("أسود عريض", "Bold"), #selector(ScriptTextView.toggleBold), "b")
+            add(m, L("تحته خط", "Underline"), #selector(NSText.underline(_:)), "u")
+            add(m, L("يتوسطه خط", "Strikethrough"), #selector(ScriptTextView.toggleStrike), "x", [.command, .shift])
+            m.addItem(sep())
             let f = #selector(NSResponder.performTextFinderAction(_:))
             add(m, L("بحث…", "Find…"), f, "f", tag: NSTextFinder.Action.showFindInterface.rawValue)
             add(m, L("بحث واستبدال…", "Find and Replace…"), f, "f", [.command, .option], tag: NSTextFinder.Action.showReplaceInterface.rawValue)
@@ -170,7 +177,8 @@ enum PDFPrinter {
         _ = menu(L("السيناريو", "Script")) { m in
             for (i, k) in ElementKind.allCases.enumerated() { add(m, L(k.arabicName, k.englishName), #selector(ScriptDocument.pickElement), "\(i + 1)", tag: i) }
             m.addItem(sep())
-            add(m, L("صفحة العنوان…", "Title Page…"), #selector(ScriptDocument.editTitlePage), "t")
+            add(m, L("صفحة العنوان", "Title Page"), #selector(ScriptDocument.showTitlePage), "t")
+            add(m, L("«يتبع» و«تابع» بين الصفحات", "Mark Speeches That Cross Pages"), #selector(ScriptDocument.togglePageMarks))
             add(m, L("ترقيم المشاهد", "Scene Numbers"), #selector(ScriptDocument.toggleSceneNumbers))
             sub(m, L("حجم الورق", "Paper Size")) { s in
                 add(s, L("ليتر", "US Letter"), #selector(ScriptDocument.pickPaper), tag: 0); add(s, "A4", #selector(ScriptDocument.pickPaper), tag: 1)
@@ -179,20 +187,30 @@ enum PDFPrinter {
                 add(s, "١ ٢ ٣", #selector(ScriptDocument.pickDigits), tag: 0); add(s, "1 2 3", #selector(ScriptDocument.pickDigits), tag: 1)
             }
             m.addItem(sep())
+            add(m, L("وضع علامة أو إزالتها", "Add or Remove Bookmark"), #selector(ScriptTextView.toggleBookmark), "b", [.command, .shift])
+            add(m, L("العلامة التالية", "Next Bookmark"), #selector(ScriptTextView.nextBookmark), "]")
+            add(m, L("العلامة السابقة", "Previous Bookmark"), #selector(ScriptTextView.previousBookmark), "[")
+            m.addItem(sep())
             add(m, L("المدقق", "Checker"), #selector(ScriptDocument.toggleChecker), "k")
             add(m, L("تصحيح الكل", "Fix All"), #selector(ScriptDocument.fixAll), "k", [.command, .shift])
-            add(m, L("الشخصيات", "Characters"), #selector(ScriptDocument.toggleCharacters), "u")
+            add(m, L("الإحصاءات", "Statistics"), #selector(ScriptDocument.toggleCharacters), "u", [.command, .option])
         }
         _ = menu(L("عرض", "View")) { m in
             add(m, L("الكتابة", "Write"), #selector(ScriptDocument.showWriting), "1", [.command, .option])
             add(m, L("البطاقات", "Cards"), #selector(ScriptDocument.showCards), "2", [.command, .option])
+            add(m, L("صفحة العنوان", "Title Page"), #selector(ScriptDocument.showTitlePage), "3", [.command, .option])
             m.addItem(sep())
+            add(m, L("تقسيم الشاشة", "Split View"), #selector(ScriptDocument.toggleSplit), "\\")
             add(m, L("قائمة المشاهد", "Scene List"), #selector(ScriptDocument.toggleNavigator), "l")
+            add(m, L("الخط الزمني", "Timeline"), #selector(ScriptDocument.toggleTimeline), "l", [.command, .option])
+            add(m, L("وضع الآلة الكاتبة", "Typewriter Mode"), #selector(ScriptDocument.toggleTypewriter), "t", [.command, .option])
+            add(m, L("ورق أبيض دائمًا", "Always White Paper"), #selector(ScriptDocument.toggleWhitePaper))
             add(m, L("وضع التركيز", "Focus Mode"), #selector(ScriptDocument.toggleFocus), "d", [.command, .shift])
             m.addItem(sep())
             add(m, L("تكبير", "Zoom In"), #selector(ScriptDocument.zoomIn), "+")
             add(m, L("تصغير", "Zoom Out"), #selector(ScriptDocument.zoomOut), "-")
             add(m, L("الحجم المعتاد", "Normal Size"), #selector(ScriptDocument.zoomReset), "0")
+            add(m, L("ملء العرض", "Fit Width"), #selector(ScriptDocument.fitWidth), "9")
             m.addItem(sep())
             sub(m, L("المظهر", "Appearance")) { s in
                 for (i, t) in [L("حسب النظام", "Match System"), L("فاتح", "Light"), L("داكن", "Dark")].enumerated() { add(s, t, #selector(pickAppearance), tag: i) }

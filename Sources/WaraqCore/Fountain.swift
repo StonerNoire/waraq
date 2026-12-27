@@ -11,6 +11,8 @@ public enum Fountain {
 
     public static func parse(_ source: String) -> Script {
         var src = source.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n").replacingOccurrences(of: "\u{FEFF}", with: "")
+        // «\*» is a star the writer typed, not the start of bold text.
+        for (i, c) in escaped.enumerated() { src = src.replacingOccurrences(of: "\\" + c, with: held(i)) }
         src = src.replacingOccurrences(of: #"/\*[\s\S]*?\*/"#, with: "", options: .regularExpression)
         src = src.replacingOccurrences(of: #"\[\[[\s\S]*?\]\]"#, with: "", options: .regularExpression)
         var lines = src.components(separatedBy: "\n").map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " \t\u{200E}\u{200F}")) }
@@ -44,7 +46,7 @@ public enum Fountain {
         }
 
         var names = Set<String>(), synopsis: [String] = []
-        func push(_ k: ElementKind, _ t: String) { s.blocks.append(Block(k, plain(t))) }
+        func push(_ k: ElementKind, _ t: String) { s.blocks.append(Block(k, marked(t))) }
         func after(_ s: String) -> String { String(s.dropFirst()).trimmingCharacters(in: .whitespaces) }
         var speech = false
         while i < lines.count {
@@ -52,8 +54,9 @@ public enum Fountain {
             i += 1
             if l.isEmpty { speech = false; continue }
             if speech {
-                if l.hasPrefix("("), l.hasSuffix(")") { push(.parenthetical, l) }
-                else if let b = s.blocks.last, b.kind == .dialogue { s.blocks[s.blocks.count - 1].text += "\n" + plain(l.hasPrefix("~") ? after(l) : l) }
+                let bare = l.trimmingCharacters(in: CharacterSet(charactersIn: "*_"))
+                if bare.hasPrefix("("), bare.hasSuffix(")") { push(.parenthetical, l) }
+                else if let b = s.blocks.last, b.kind == .dialogue { s.blocks[s.blocks.count - 1].text += "\n" + marked(l.hasPrefix("~") ? after(l) : l) }
                 else { push(.dialogue, l.hasPrefix("~") ? after(l) : l) }
                 continue
             }
@@ -83,20 +86,54 @@ public enum Fountain {
             action(l, blankBefore)
         }
         func action(_ t: String, _ fresh: Bool) {
-            if !fresh, let b = s.blocks.last, b.kind == .action { s.blocks[s.blocks.count - 1].text += "\n" + plain(t) } else { push(.action, t) }
+            if !fresh, let b = s.blocks.last, b.kind == .action { s.blocks[s.blocks.count - 1].text += "\n" + marked(t) } else { push(.action, t) }
         }
         func attach() {
             guard !synopsis.isEmpty, let k = s.blocks.lastIndex(where: { $0.kind == .scene }) else { return }
             s.blocks[k].meta = SceneMeta(synopsis: synopsis.joined(separator: " ")); synopsis = []
         }
+        for i in s.blocks.indices {
+            let r = Marked.read(released(s.blocks[i].text))
+            s.blocks[i].text = r.text; s.blocks[i].emphasis = s.blocks[i].kind.takesEmphasis ? r.emphasis : nil
+        }
         return s
     }
 
+    private static let escaped = ["\\", "*", "_", "/", "["]
+    private static func held(_ i: Int) -> String { String(Character(Unicode.Scalar(0xE106 + UInt32(i))!)) }
+    private static func released(_ t: String) -> String {
+        guard t.unicodeScalars.contains(where: { (0xE106...0xE10A).contains($0.value) }) else { return t }
+        return escaped.enumerated().reduce(t) { $0.replacingOccurrences(of: held($1.offset), with: $1.element) }
+    }
+    /// Only what would be read as something else is escaped, so ordinary text stays as typed.
+    private static func plain(_ t: String, styled: Bool) -> String {
+        var o = t.replacingOccurrences(of: #"\\(?=[\\*_/\[]|$)"#, with: #"\\\\"#, options: .regularExpression)
+        if styled || t.filter({ $0 == "*" }).count > 1 { o = o.replacingOccurrences(of: "*", with: "\\*") }
+        if styled || t.filter({ $0 == "_" }).count > 1 { o = o.replacingOccurrences(of: "_", with: "\\_") }
+        return o.replacingOccurrences(of: "/*", with: "\\/*").replacingOccurrences(of: #"/(?=\\\*|$)"#, with: #"\\/"#, options: .regularExpression).replacingOccurrences(of: "[[", with: "\\[[")
+    }
+
     static func stripNumber(_ s: String) -> String { s.replacingOccurrences(of: #"\s*#[^#]+#\s*$"#, with: "", options: .regularExpression) }
-    /// The page has no italics; emphasis marks are dropped, not printed.
-    static func plain(_ s: String) -> String {
-        s.replacingOccurrences(of: #"\*{1,3}([^*\n]+)\*{1,3}"#, with: "$1", options: .regularExpression)
-            .replacingOccurrences(of: #"(?<![\w])_([^_\n]+)_(?![\w])"#, with: "$1", options: .regularExpression)
+    /// Bold and underline become marks; the page has no italics, so those stars are dropped.
+    static func marked(_ s: String) -> String {
+        let bold = String(Marked.boldOn) + "$1" + String(Marked.boldOff), line = String(Marked.lineOn) + "$1" + String(Marked.lineOff)
+        return s.replacingOccurrences(of: #"\*{2,3}([^*\n]+)\*{2,3}"#, with: bold, options: .regularExpression)
+            .replacingOccurrences(of: #"\*([^*\n]+)\*"#, with: "$1", options: .regularExpression)
+            .replacingOccurrences(of: #"(?<![A-Za-z0-9])_([^_\n]+)_(?![A-Za-z0-9])"#, with: line, options: .regularExpression)
+    }
+    /// Marks may not cross a line break, so a longer stretch is marked line by line.
+    static func text(_ b: Block) -> String {
+        guard b.kind.takesEmphasis else { return plain(b.text, styled: false) }
+        let styled = !(b.emphasis ?? []).isEmpty
+        return b.runs.map { r in
+            r.text.components(separatedBy: "\n").map { p in
+                // The marks hug the words; other programs ignore them when a space comes between.
+                let words = p.trimmingCharacters(in: .whitespaces)
+                guard !words.isEmpty, let at = p.range(of: words) else { return p }
+                let mark = (r.underline ? "_" : "", r.bold ? "**" : "")
+                return p[..<at.lowerBound] + mark.0 + mark.1 + plain(words, styled: styled || b.text.contains("\n")) + mark.1 + mark.0 + p[at.upperBound...]
+            }.joined(separator: "\n")
+        }.joined()
     }
 
     public static func write(_ s: Script) -> String {
@@ -108,20 +145,20 @@ public enum Fountain {
         key("المصدر", t.basedOn); key("مسودة", t.draft); key("تاريخ", t.date); key("تواصل", t.contact)
         if !o.isEmpty { o += "\n" }
         for (i, b) in s.blocks.enumerated() {
-            let x = b.text
+            let x = b.text, y = text(b)
             switch b.kind {
             case .scene: o += "\n" + (SceneHeading.parse(x) == nil ? "." : "") + x + "\n"
                 if let m = b.meta, !m.synopsis.isEmpty { o += "\n= " + m.synopsis.replacingOccurrences(of: "\n", with: " ") + "\n" }
             case .shot: o += "\n." + x + "\n"
             case .action:
                 let risky = SceneHeading.parse(x) != nil || Vocabulary.isTransition(x) || Vocabulary.isShot(x) || Vocabulary.isEnd(x) || x.first.map { "@.>#=~!".contains($0) } == true
-                o += "\n" + (risky ? "!" : "") + x + "\n"
+                o += "\n" + (risky ? "!" : "") + y + "\n"
             case .character: o += "\n@" + x + "\n"
             case .parenthetical, .dialogue:
                 if i > 0, b.kind == .dialogue, s.blocks[i - 1].kind == .dialogue { /* merges on re-read */ }
-                o += x + "\n"
+                o += y + "\n"
             case .transition: o += "\n> " + x + "\n"
-            case .centered: o += "\n>" + x + "<\n"
+            case .centered: o += "\n>" + y + "<\n"
             }
         }
         return o.trimmingCharacters(in: .newlines) + "\n"
