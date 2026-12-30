@@ -1,6 +1,6 @@
 # ورق (Waraq)
 
-An Arabic screenwriting app for macOS 12 and later, and for Windows 10 and 11. The Mac app is native Swift: AppKit for the page, SwiftUI around it. The Windows app runs the same Swift engine, compiled to WebAssembly, so both break pages the same way.
+An Arabic screenwriting app for macOS 10.15 and later, and for Windows 10 and 11. The Mac app is native Swift: AppKit for the page, SwiftUI around it. The Windows app runs the same Swift engine, compiled to WebAssembly, so both break pages the same way.
 
 The page format is defined in [docs/STANDARD.md](docs/STANDARD.md).
 
@@ -8,7 +8,7 @@ The page format is defined in [docs/STANDARD.md](docs/STANDARD.md).
 
 **Windows:** download **Waraq-Windows.exe** from the [latest release](../../releases/latest) and run it. It isn't signed, so Windows may warn you: choose **More info**, then **Run anyway**.
 
-**Mac:** for Intel and Apple silicon Macs on macOS 12 or later. Download **Waraq.dmg** from the [latest release](../../releases/latest), drag the app to Applications, then right-click it and choose **Open**.
+**Mac:** for Intel and Apple silicon Macs on macOS 10.15 Catalina or later. Download **Waraq.dmg** from the [latest release](../../releases/latest), drag the app to Applications, then right-click it and choose **Open**.
 
 This is an early version. Keep a copy of anything important.
 

@@ -238,7 +238,8 @@ struct SceneItem: Identifiable, Equatable {
         let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1360, height: 880), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         w.minSize = NSSize(width: 760, height: 480)
         w.backgroundColor = Theme.panel; w.titlebarAppearsTransparent = true
-        w.toolbarStyle = .expanded; w.tabbingMode = .preferred
+        if #available(macOS 11, *) { w.toolbarStyle = .expanded }
+        w.tabbingMode = .preferred
         w.contentView = NSHostingView(rootView: RootView(model: model).environment(\.layoutDirection, Lang.direction))
         let t = NSToolbar(identifier: "waraq.main.4"); t.delegate = self; t.displayMode = .iconAndLabel; t.allowsUserCustomization = true; t.autosavesConfiguration = true
         w.toolbar = t
@@ -272,12 +273,12 @@ struct SceneItem: Identifiable, Equatable {
     func toolbar(_ t: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier, willBeInsertedIntoToolbar: Bool) -> NSToolbarItem? {
         func button(_ symbol: String, _ label: String, _ a: Selector) -> NSToolbarItem {
             let i = NSToolbarItem(itemIdentifier: id)
-            i.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label); i.label = label; i.toolTip = label
+            i.image = Symbol.image(symbol, label); i.label = label; i.toolTip = label
             i.target = self; i.action = a; i.isBordered = true
             return i
         }
         func group(_ symbols: [String], _ labels: [String], _ title: String, _ a: Selector) -> NSToolbarItemGroup {
-            let g = NSToolbarItemGroup(itemIdentifier: id, images: zip(symbols, labels).map { NSImage(systemSymbolName: $0, accessibilityDescription: $1) ?? NSImage() }, selectionMode: .momentary, labels: labels, target: self, action: a)
+            let g = NSToolbarItemGroup(itemIdentifier: id, images: zip(symbols, labels).map { Symbol.image($0, $1) ?? NSImage() }, selectionMode: .momentary, labels: labels, target: self, action: a)
             g.label = title; g.toolTip = title
             return g
         }
@@ -297,7 +298,7 @@ struct SceneItem: Identifiable, Equatable {
         case Self.splitItem: return button("rectangle.split.2x1", L("تقسيم", "Split"), #selector(toggleSplit))
         case Self.showItem:
             let i = NSMenuToolbarItem(itemIdentifier: id)
-            i.image = NSImage(systemSymbolName: "eye", accessibilityDescription: L("إظهار", "Show")); i.label = L("إظهار", "Show/Hide"); i.toolTip = i.label
+            i.image = Symbol.image("eye", L("إظهار", "Show")); i.label = L("إظهار", "Show/Hide"); i.toolTip = i.label
             i.menu = AppDelegate.showMenu(); i.showsIndicator = true
             return i
         case Self.element:
@@ -314,13 +315,13 @@ struct SceneItem: Identifiable, Equatable {
         case Self.people: return button("chart.bar", L("الإحصاءات", "Stats"), #selector(toggleCharacters))
         case Self.check: return button("checkmark.seal", L("المدقق", "Checker"), #selector(toggleChecker))
         case Self.mode:
-            let g = NSToolbarItemGroup(itemIdentifier: id, images: ["doc.richtext", "text.alignright", "rectangle.grid.2x2"].map { NSImage(systemSymbolName: $0, accessibilityDescription: nil) ?? NSImage() },
+            let g = NSToolbarItemGroup(itemIdentifier: id, images: ["doc.richtext", "text.alignright", "rectangle.grid.2x2"].map { Symbol.image($0) ?? NSImage() },
                 selectionMode: .selectOne, labels: [L("صفحة العنوان", "Title Page"), L("الكتابة", "Write"), L("البطاقات", "Cards")], target: self, action: #selector(pickMode(_:)))
             g.setSelected(true, at: model.mode.rawValue); g.label = L("طريقة العرض", "View")
             return g
         case Self.share:
             let i = NSMenuToolbarItem(itemIdentifier: id)
-            i.image = NSImage(systemSymbolName: "square.and.arrow.up", accessibilityDescription: L("تصدير", "Export")); i.label = L("تصدير", "Export"); i.toolTip = i.label
+            i.image = Symbol.image("square.and.arrow.up", L("تصدير", "Export")); i.label = L("تصدير", "Export"); i.toolTip = i.label
             i.menu = AppDelegate.exportMenu(); i.showsIndicator = true; i.target = self; i.action = #selector(exportPDF)
             return i
         default: return nil
@@ -404,7 +405,7 @@ struct SceneItem: Identifiable, Equatable {
         guard let w = windowControllers.first?.window else { return }
         let p = NSSavePanel()
         p.nameFieldStringValue = (displayName as NSString).deletingPathExtension + "." + ext
-        if let t = UTType(filenameExtension: ext) { p.allowedContentTypes = [t] }
+        p.only([ext])
         p.canCreateDirectories = true
         p.beginSheetModal(for: w) { [weak self] r in
             guard r == .OK, let u = p.url, let self = self else { return }

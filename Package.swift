@@ -13,6 +13,6 @@ targets.append(.executableTarget(name: "Waraq", dependencies: ["WaraqCore"]))
 
 let package = Package(
     name: "Waraq",
-    platforms: [.macOS(.v12)],
+    platforms: [.macOS(.v10_15)],
     targets: targets
 )

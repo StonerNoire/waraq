@@ -12,14 +12,15 @@ swiftc --version 2>&1
 
 # Try the default SDK, then any other installed one, optimized first and then plain.
 build() { # sdk, optimization, processor
-  local ARCH="$3" T="$T/$3"
+  local ARCH="$3" T="$T/$3" MIN=10.15
+  [ "$ARCH" = arm64 ] && MIN=11.0 # the first macOS for Apple silicon
   mkdir -p "$T"
-  local flags=(-sdk "$1" -target "$ARCH-apple-macosx12.0" -module-cache-path "$T/cache" -swift-version 5 "$2" -wmo -suppress-warnings)
+  local flags=(-sdk "$1" -target "$ARCH-apple-macosx$MIN" -module-cache-path "$T/cache" -swift-version 5 "$2" -wmo -suppress-warnings)
   swiftc "${flags[@]}" -parse-as-library -module-name WaraqCore -emit-module -emit-module-path "$T/WaraqCore.swiftmodule" \
     -c Sources/WaraqCore/*.swift -o "$T/WaraqCore.o" &&
   swiftc "${flags[@]}" -parse-as-library -module-name Waraq -I "$T" -c Sources/Waraq/*.swift -o "$T/Waraq.o" &&
   # Linked on its own, without -wmo: with it, Apple's swiftc 5.7.2 reads the .o files as source code.
-  swiftc -sdk "$1" -target "$ARCH-apple-macosx12.0" "$T/WaraqCore.o" "$T/Waraq.o" -o "$T/Waraq"
+  swiftc -sdk "$1" -target "$ARCH-apple-macosx$MIN" "$T/WaraqCore.o" "$T/Waraq.o" -o "$T/Waraq"
 }
 DONE=""; SEEN=" "
 for o in -O -Onone; do
@@ -44,7 +45,7 @@ APP=build/Waraq.app
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$T/Waraq" "$APP/Contents/MacOS/Waraq"
 cp Resources/Info.plist "$APP/Contents/"
-cp -R Resources/Fonts Resources/ar.lproj Resources/en.lproj Resources/Waraq.icns "$APP/Contents/Resources/"
+cp -R Resources/Fonts Resources/Icons Resources/ar.lproj Resources/en.lproj Resources/Waraq.icns "$APP/Contents/Resources/"
 codesign --force --sign - "$APP"
 echo "Runs on: $(lipo -archs "$APP/Contents/MacOS/Waraq")"
 echo "Built $APP"

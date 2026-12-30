@@ -54,7 +54,7 @@ enum PDFPrinter {
     @objc func newScript(_ s: Any?) { NSDocumentController.shared.newDocument(s) }
     @objc func importScript(_ s: Any?) {
         let p = NSOpenPanel()
-        p.allowedContentTypes = Import.extensions.compactMap { UTType(filenameExtension: $0) }
+        p.only(Import.extensions)
         p.message = L("اختر ملف وورد أو PDF أو فاينل درافت أو فاونتن أو حكاية أو نصًا عاديًا", "Choose a Word, PDF, Final Draft, Fountain, Hekaya or plain text file")
         p.prompt = L("استيراد", "Import")
         guard p.runModal() == .OK, let u = p.url else { return }

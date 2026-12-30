@@ -141,7 +141,7 @@ struct Navigator: View {
         VStack(alignment: .leading, spacing: 0) {
             Button { model.document?.showTitlePage(nil) } label: {
                 HStack(spacing: 10) {
-                    Image(systemName: "doc.richtext").font(.system(size: 15)).foregroundColor(Color(Theme.ink)).frame(width: 20)
+                    Icon("doc.richtext", 15).foregroundColor(Color(Theme.ink)).frame(width: 20)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(model.titlePage.title.isEmpty ? L("أضف صفحة عنوان", "Add a title page") : model.titlePage.title).font(Theme.ui(13)).lineLimit(1)
                         Text(L("صفحة العنوان", "Title Page")).font(.system(size: 11)).foregroundColor(Color(Theme.muted))
@@ -156,11 +156,8 @@ struct Navigator: View {
                 Text(L("اكتب «داخلي.» أو «خارجي.» في أول السطر ليبدأ مشهد جديد.", "Type داخلي. or خارجي. at the start of a line to begin a scene."))
                     .font(.callout).foregroundColor(Color(Theme.muted)).padding(16)
             }
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(spacing: 1) { ForEach(model.scenes) { s in SceneRow(s: s, active: s.index == model.scene && model.mode != .title) { model.open(scene: s.index) } } }.padding(8)
-                }
-                .onChange(of: model.scene) { i in if model.scenes.indices.contains(i) { proxy.scrollTo(model.scenes[i].id) } }
+            Following(model.scenes.indices.contains(model.scene) ? model.scenes[model.scene].id : nil) {
+                Rows(spacing: 1) { ForEach(model.scenes) { s in SceneRow(s: s, active: s.index == model.scene && model.mode != .title) { model.open(scene: s.index) } } }.padding(8)
             }
             Spacer(minLength: 0)
         }
@@ -175,7 +172,7 @@ struct SceneRow: View {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 VStack(spacing: 3) {
                     Text(uiNumber(s.index + 1)).font(.system(size: 11).monospacedDigit())
-                    Image(systemName: light).font(.system(size: 9)).accessibilityHidden(true)
+                    Icon(light, 9).unspoken()
                 }.foregroundColor(Color(active ? Theme.ink : Theme.muted)).frame(width: 20)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title).font(Theme.ui(13)).lineLimit(1).truncationMode(.tail)
@@ -192,8 +189,8 @@ struct SceneRow: View {
             .background(RoundedRectangle(cornerRadius: 6).fill(active ? Color(Theme.ink).opacity(0.12) : hover ? Color(Theme.text).opacity(0.05) : .clear))
         }
         .buttonStyle(.plain).onHover { hover = $0 }
-        .help(s.text)
-        .accessibilityLabel(L("مشهد \(s.index + 1)، \(s.text)", "Scene \(s.index + 1), \(s.text)"))
+        .tip(s.text)
+        .spoken(L("مشهد \(s.index + 1)، \(s.text)", "Scene \(s.index + 1), \(s.text)"))
     }
     private var title: String { s.heading?.location.isEmpty == false ? s.heading!.location : (s.text.isEmpty ? L("بلا عنوان", "Untitled") : s.text) }
     private var detail: String {
@@ -239,8 +236,8 @@ struct ElementBar: View {
                             .background(RoundedRectangle(cornerRadius: 6).fill(on ? Color(Theme.ink) : .clear))
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain).help("\(L(k.arabicName, k.englishName))  ⌘\(n)")
-                    .accessibilityAddTraits(on ? .isSelected : [])
+                    .buttonStyle(.plain).tip("\(L(k.arabicName, k.englishName))  ⌘\(n)")
+                    .chosen(on)
                 } } }
                 Spacer(minLength: 12)
                 HStack(spacing: 14) {
@@ -248,12 +245,12 @@ struct ElementBar: View {
                 }
                 Text(L("صفحة \(uiNumber(model.page)) من \(uiNumber(model.pageCount))", "Page \(model.page) of \(model.pageCount)"))
                     .font(.system(size: 11.5).monospacedDigit()).foregroundColor(Color(Theme.muted)).fixedSize().padding(.leading, 14)
-                    .help(L("\(uiNumber(model.overview.words)) كلمة", "\(model.overview.words) words"))
+                    .tip(L("\(uiNumber(model.overview.words)) كلمة", "\(model.overview.words) words"))
                 HStack(spacing: 6) {
                     Slider(value: Binding(get: { model.zoom }, set: { model.setZoom($0) }), in: 0.5...3).controlSize(.mini).frame(width: 90)
-                        .accessibilityLabel(L("التكبير", "Zoom"))
+                        .spoken(L("التكبير", "Zoom"))
                     Text(L("٪\(uiNumber(Int((model.zoom * 100).rounded())))", "\(Int((model.zoom * 100).rounded()))%")).font(.system(size: 11).monospacedDigit()).foregroundColor(Color(Theme.muted)).frame(width: 40)
-                }.padding(.leading, 14).help(L("ملء العرض: ⌘٩", "Fit width: ⌘9"))
+                }.padding(.leading, 14).tip(L("ملء العرض: ⌘٩", "Fit width: ⌘9"))
             }
             .padding(.horizontal, 12).frame(height: 38)
         }
@@ -282,7 +279,7 @@ struct CheckerView: View {
                     .padding(.horizontal, 16).padding(.bottom, 6)
             }
             ScrollView {
-                LazyVStack(spacing: 1) { ForEach(Array(model.issues.enumerated()), id: \.offset) { _, i in IssueRow(model: model, issue: i) } }.padding(8)
+                Rows(spacing: 1) { ForEach(Array(model.issues.enumerated()), id: \.offset) { _, i in IssueRow(model: model, issue: i) } }.padding(8)
             }
         }
     }
@@ -292,8 +289,8 @@ struct IssueRow: View {
     @State private var hover = false
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
-            Image(systemName: symbol).font(.system(size: 11, weight: .semibold)).foregroundColor(color).frame(width: 14).padding(.top, 2)
-                .accessibilityLabel(issue.severity == .error ? L("خطأ", "Error") : issue.severity == .warning ? L("تنبيه", "Warning") : L("ملاحظة", "Note"))
+            Icon(symbol, 11, .semibold).foregroundColor(color).frame(width: 14).padding(.top, 2)
+                .spoken(issue.severity == .error ? L("خطأ", "Error") : issue.severity == .warning ? L("تنبيه", "Warning") : L("ملاحظة", "Note"))
             VStack(alignment: .leading, spacing: 3) {
                 if model.editor.blocks.indices.contains(issue.block) {
                     Text(model.editor.blocks[issue.block].text).font(Theme.ui(12.5, .medium)).lineLimit(1)
@@ -333,13 +330,13 @@ struct CharactersView: View {
             }
             let top = max(1, model.characters.first?.words ?? 1)
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 14) {
+                Rows(alignment: .leading, spacing: 14) {
                     ForEach(model.characters, id: \.name) { c in
                         VStack(alignment: .leading, spacing: 4) {
                             Text(c.name).font(Theme.ui(13))
                             GeometryReader { g in
                                 RoundedRectangle(cornerRadius: 2).fill(Color(Theme.ink)).frame(width: max(3, g.size.width * CGFloat(c.words) / CGFloat(top)))
-                            }.frame(height: 4).accessibilityHidden(true)
+                            }.frame(height: 4).unspoken()
                             Text(L("\(uiNumber(c.words)) كلمة، \(uiNumber(c.speeches)) مرة كلام، \(uiNumber(c.scenes)) مشهد", "\(c.words) words, \(c.speeches) speeches, \(c.scenes) scenes"))
                                 .font(.system(size: 11.5)).foregroundColor(Color(Theme.muted))
                         }
@@ -360,7 +357,7 @@ struct CharactersView: View {
                     RoundedRectangle(cornerRadius: 2).fill(Color(Theme.ink)).frame(width: max(0, (g.size.width - 2) * CGFloat(x) / CGFloat(max(1, x + y))))
                     RoundedRectangle(cornerRadius: 2).fill(Color(Theme.ink).opacity(0.3))
                 }
-            }.frame(height: 5).accessibilityHidden(true)
+            }.frame(height: 5).unspoken()
         }
     }
 }
@@ -372,21 +369,17 @@ struct CardsView: View {
     @State private var dragged: Int?
     @State private var target: Int?
     var body: some View {
-        ScrollView {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 230, maximum: 320), spacing: 18)], spacing: 18) {
-                ForEach(model.scenes) { s in
+        Columns(model.scenes) { s in
                     Card(model: model, s: s, meta: model.binding(s.id))
                         .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(Theme.ink), lineWidth: target == s.index && dragged != s.index ? 2 : 0))
                         .onDrag { dragged = s.index; return NSItemProvider(object: "\(s.index)" as NSString) }
-                        .onDrop(of: [UTType.text], delegate: CardDrop(index: s.index, dragged: $dragged, target: $target) { from, to in
+                        .onDrop(of: ["public.text"], delegate: CardDrop(index: s.index, dragged: $dragged, target: $target) { from, to in
                             // Dropping on a later card places the scene after it.
                             model.moveScene(from, to: from < to ? to + 1 : to)
                         })
-                }
-            }.padding(24)
         }
         .background(Color(Theme.desk))
-        .overlay { if model.scenes.isEmpty { Text(L("لا توجد مشاهد بعد.", "No scenes yet.")).foregroundColor(Color(Theme.muted)) } }
+        .overlay(Group { if model.scenes.isEmpty { Text(L("لا توجد مشاهد بعد.", "No scenes yet.")).foregroundColor(Color(Theme.muted)) } })
     }
 }
 struct CardDrop: DropDelegate {
@@ -415,7 +408,7 @@ struct Card: View {
                 Spacer(minLength: 0)
             }
             ZStack(alignment: .topLeading) {
-                TextEditor(text: $meta.synopsis).font(.system(size: 13)).frame(height: 84).padding(.horizontal, -5)
+                TextArea(text: $meta.synopsis, label: L("ملخص المشهد", "Scene summary")).frame(height: 84).padding(.horizontal, -5)
                 if meta.synopsis.isEmpty { Text(L("ماذا يحدث في هذا المشهد؟", "What happens in this scene?")).font(.system(size: 13)).foregroundColor(Color(Theme.muted)).allowsHitTesting(false) }
             }
             HStack(spacing: 6) {
@@ -423,7 +416,7 @@ struct Card: View {
                     Button { meta.color = i } label: {
                         Circle().fill(Color(Theme.cards[i])).frame(width: 11, height: 11)
                             .overlay(Circle().stroke(Color(Theme.text), lineWidth: meta.color == i ? 1.5 : 0).padding(-2.5)).padding(3).contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityLabel(L("لون \(i + 1)", "Colour \(i + 1)"))
+                    }.buttonStyle(.plain).spoken(L("لون \(i + 1)", "Colour \(i + 1)"))
                 }
                 Spacer()
                 Text(L("\(Paginator.eighthsLabel(s.eighths, .arabic)) صفحة", "\(Paginator.eighthsLabel(s.eighths, .latin)) pp")).font(.system(size: 11)).foregroundColor(Color(Theme.muted))
@@ -473,10 +466,10 @@ struct TitlePageView: View {
                     field(L("المسودة", "Draft"), \.draft, "المسودة الأولى")
                     field(L("التاريخ", "Date"), \.date, "")
                     label(L("للتواصل", "Contact")) {
-                        TextEditor(text: bind(\.contact)).font(.system(size: 13)).frame(height: 64)
+                        TextArea(text: bind(\.contact), label: L("للتواصل", "Contact")).frame(height: 64)
                             .overlay(RoundedRectangle(cornerRadius: 5).stroke(Color(Theme.line)))
                     }
-                    Button(L("إلى السيناريو", "Go to the script")) { model.document?.showWriting(nil) }.controlSize(.large).padding(.top, 8)
+                    Button(L("إلى السيناريو", "Go to the script")) { model.document?.showWriting(nil) }.large().padding(.top, 8)
                 }.padding(22)
             }.frame(width: 300)
             Hairline()
@@ -492,7 +485,7 @@ struct TitlePageView: View {
         VStack(alignment: .leading, spacing: 4) { Text(l).font(.system(size: 11.5)).foregroundColor(Color(Theme.muted)); v() }
     }
     private func field(_ l: String, _ k: WritableKeyPath<TitlePage, String>, _ hint: String) -> some View {
-        label(l) { TextField("", text: bind(k), prompt: Text(hint)).textFieldStyle(.roundedBorder).accessibilityLabel(l) }
+        label(l) { TextField(hint, text: bind(k)).textFieldStyle(.roundedBorder).spoken(l) }
     }
     private func split(_ s: String) -> [String] { s.components(separatedBy: CharacterSet(charactersIn: ",،")).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } }
 }
@@ -531,34 +524,7 @@ struct Timeline: View {
     var body: some View {
         GeometryReader { geo in
             let total = Double(max(1, model.pageCount)), w = Double(geo.size.width) - 24, rtl = Lang.isArabic
-            let x: (Double) -> CGFloat = { p in CGFloat(12 + (rtl ? w - p / total * w : p / total * w)) }
-            Canvas { c, size in
-                let per = w / total, step = [1, 2, 5, 10, 20, 50].first { Double($0) * per >= 34 } ?? 100
-                for p in 0..<model.pageCount {
-                    let major = p % step == 0, at = x(Double(p))
-                    c.fill(Path(CGRect(x: at - 0.5, y: 0, width: 1, height: major ? 6 : 3)), with: .color(Color(Theme.muted).opacity(major ? 0.7 : 0.35)))
-                    if major {
-                        c.draw(Text(uiNumber(p + 1)).font(.system(size: 9.5).monospacedDigit()).foregroundColor(Color(Theme.muted)),
-                               at: CGPoint(x: at + (rtl ? -4 : 4), y: 9), anchor: rtl ? .trailing : .leading)
-                    }
-                }
-                for s in model.scenes {
-                    let a = x(s.start), b = x(s.start + s.length)
-                    let r = CGRect(x: min(a, b) + 0.5, y: 18, width: max(2, abs(a - b) - 1.5), height: 24)
-                    let shape = Path(roundedRect: r, cornerRadius: 4), here = s.index == model.scene
-                    let tint = Color(s.color > 0 ? Theme.cards[min(s.color, Theme.cards.count - 1)] : Theme.ink)
-                    let part = DayPart(s.heading?.time ?? "")
-                    c.fill(shape, with: .color(tint.opacity(here ? 0.62 : part == .night ? 0.42 : part == .edge ? 0.3 : 0.18)))
-                    if here { c.stroke(shape, with: .color(tint), lineWidth: 1.5) }
-                    guard r.width > 26 else { continue }
-                    var k = c; k.clip(to: shape)
-                    let name = s.heading.map { $0.location.isEmpty ? s.text : $0.location } ?? s.text
-                    k.draw(Text(name).font(Theme.ui(11, .medium)).foregroundColor(Color(Theme.text)), at: CGPoint(x: rtl ? r.maxX - 6 : r.minX + 6, y: r.midY), anchor: rtl ? .trailing : .leading)
-                }
-                let at = x(model.position)
-                c.fill(Path(CGRect(x: at - 1, y: 4, width: 2, height: size.height - 6)), with: .color(Color(Theme.ink)))
-                c.fill(Path(ellipseIn: CGRect(x: at - 4, y: 1, width: 8, height: 8)), with: .color(Color(Theme.ink)))
-            }
+            Track(scenes: model.scenes, pages: model.pageCount, here: model.scene, position: model.position, rtl: rtl)
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0).onEnded { v in
                 let f = min(max(0, (Double(v.location.x) - 12) / max(1, w)), 0.9999)
@@ -568,7 +534,51 @@ struct Timeline: View {
         // Positions are worked out above for both directions, so nothing here may be mirrored again.
         .environment(\.layoutDirection, .leftToRight)
         .frame(height: 48).background(Color(Theme.panel))
-        .accessibilityElement().accessibilityLabel(L("الخط الزمني للسيناريو", "Script timeline"))
+        .accessibilityElement().spoken(L("الخط الزمني للسيناريو", "Script timeline"))
+    }
+}
+
+/// Draws the timeline. A plain view, so it is the same on every macOS.
+struct Track: NSViewRepresentable, Equatable {
+    let scenes: [SceneItem], pages: Int, here: Int, position: Double, rtl: Bool
+    func makeNSView(context: Context) -> Line { Line() }
+    func updateNSView(_ v: Line, context: Context) { if v.track != self { v.track = self; v.needsDisplay = true } }
+    final class Line: NSView {
+        var track: Track?
+        override var isFlipped: Bool { true }
+        override func hitTest(_ p: NSPoint) -> NSView? { nil }
+        override func setFrameSize(_ s: NSSize) { super.setFrameSize(s); needsDisplay = true }
+        private func write(_ t: String, _ f: NSFont, _ c: NSColor, _ edge: CGFloat, _ middle: CGFloat) {
+            let s = NSAttributedString(string: t, attributes: [.font: f, .foregroundColor: c]), z = s.size()
+            s.draw(at: NSPoint(x: track!.rtl ? edge - z.width : edge, y: middle - z.height / 2))
+        }
+        override func draw(_ dirty: NSRect) {
+            guard let t = track else { return }
+            let total = Double(max(1, t.pages)), w = Double(bounds.width) - 24, per = w / total
+            let x: (Double) -> CGFloat = { CGFloat(12 + (t.rtl ? w - $0 * per : $0 * per)) }
+            let step = [1, 2, 5, 10, 20, 50].first { Double($0) * per >= 34 } ?? 100
+            for p in 0..<t.pages {
+                let major = p % step == 0, at = x(Double(p))
+                Theme.muted.withAlphaComponent(major ? 0.7 : 0.35).setFill()
+                NSRect(x: at - 0.5, y: 0, width: 1, height: major ? 6 : 3).fill(using: .sourceOver)
+                if major { write(uiNumber(p + 1), .monospacedDigitSystemFont(ofSize: 9.5, weight: .regular), Theme.muted, at + (t.rtl ? -4 : 4), 9) }
+            }
+            for s in t.scenes {
+                let a = x(s.start), b = x(s.start + s.length), on = s.index == t.here
+                let r = NSRect(x: min(a, b) + 0.5, y: 18, width: max(2, abs(a - b) - 1.5), height: 24), shape = NSBezierPath(roundedRect: r, xRadius: 4, yRadius: 4)
+                let tint = s.color > 0 ? Theme.cards[min(s.color, Theme.cards.count - 1)] : Theme.ink, part = DayPart(s.heading?.time ?? "")
+                tint.withAlphaComponent(on ? 0.62 : part == .night ? 0.42 : part == .edge ? 0.3 : 0.18).setFill(); shape.fill()
+                if on { tint.setStroke(); shape.lineWidth = 1.5; shape.stroke() }
+                guard r.width > 26 else { continue }
+                NSGraphicsContext.saveGraphicsState(); shape.addClip()
+                write(s.heading.map { $0.location.isEmpty ? s.text : $0.location } ?? s.text, .systemFont(ofSize: 11, weight: .medium), Theme.text, t.rtl ? r.maxX - 6 : r.minX + 6, r.midY)
+                NSGraphicsContext.restoreGraphicsState()
+            }
+            let at = x(t.position)
+            Theme.ink.setFill()
+            NSRect(x: at - 1, y: 4, width: 2, height: bounds.height - 6).fill()
+            NSBezierPath(ovalIn: NSRect(x: at - 4, y: 1, width: 8, height: 8)).fill()
+        }
     }
 }
 
@@ -604,7 +614,7 @@ struct WelcomeView: View {
         .frame(width: 720, height: 440)
         .background(Color(Theme.panel)).foregroundColor(Color(Theme.text))
         .overlay(Rectangle().stroke(Color(Theme.ink), lineWidth: over ? 3 : 0))
-        .onDrop(of: [UTType.fileURL], isTargeted: $over) { items in
+        .onDrop(of: ["public.file-url"], isTargeted: $over) { items in
             guard let p = items.first else { return false }
             _ = p.loadObject(ofClass: URL.self) { u, _ in
                 guard let u = u else { return }
@@ -614,11 +624,11 @@ struct WelcomeView: View {
             }
             return true
         }
-        .ignoresSafeArea()
+        .edgesIgnoringSafeArea(.all)
     }
     private func action(_ icon: String, _ t: String, _ f: @escaping () -> Void) -> some View {
         Button(action: f) {
-            HStack(spacing: 12) { Image(systemName: icon).foregroundColor(Color(Theme.ink)).frame(width: 20); Text(t).font(.system(size: 14)) }.padding(.vertical, 8).contentShape(Rectangle())
+            HStack(spacing: 12) { Icon(icon, 14).foregroundColor(Color(Theme.ink)).frame(width: 20); Text(t).font(.system(size: 14)) }.padding(.vertical, 8).contentShape(Rectangle())
         }.buttonStyle(.plain)
     }
 }

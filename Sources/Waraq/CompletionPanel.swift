@@ -18,7 +18,8 @@ import WaraqCore
         back.material = .menu; back.state = .active; back.wantsLayer = true; back.layer?.cornerRadius = 8; back.layer?.masksToBounds = true
         table.addTableColumn(NSTableColumn(identifier: .init("c")))
         table.headerView = nil; table.rowHeight = Self.row; table.intercellSpacing = .zero; table.backgroundColor = .clear
-        table.style = .plain; table.dataSource = self; table.delegate = self
+        if #available(macOS 11, *) { table.style = .plain }
+        table.dataSource = self; table.delegate = self
         table.target = self; table.action = #selector(click); table.refusesFirstResponder = true
         table.setAccessibilityLabel(L("اقتراحات", "Suggestions"))
         panel.contentView = back

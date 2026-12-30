@@ -3,10 +3,13 @@ import SwiftUI
 import WaraqCore
 
 /// `MainActor.assumeIsolated` needs a newer Swift than macOS 12 can run. Same promise, checked at run time.
-func assumeMain<T>(_ body: @MainActor () throws -> T) rethrows -> T {
+/// `runOnMain` is `runNow` in WaraqCore under a stricter type. Casting the closure instead makes Swift look up MainActor
+/// while the app runs, and macOS 10.15 and 11 don't have it: the app would crash there.
+func assumeMain(_ body: @MainActor () -> Void) {
     precondition(Thread.isMainThread)
-    return try withoutActuallyEscaping(body) { try unsafeBitCast($0, to: (() throws -> T).self)() }
+    runOnMain(body)
 }
+@_silgen_name("waraq_run_now") private func runOnMain(_ body: @MainActor () -> Void)
 
 /// The interface is Arabic first. English is a choice in the View menu.
 enum Lang {
@@ -50,7 +53,6 @@ enum Theme {
     /// The interface speaks in the Mac's own typeface, which is SF Arabic for Arabic. The screenplay fonts stay on the page.
     static func ui(_ size: CGFloat, _ w: Font.Weight = .semibold) -> Font { .system(size: size, weight: w) }
 }
-extension Color { init(_ c: NSColor) { self.init(nsColor: c) } }
 
 /// Paragraph and character attributes for each element.
 enum Style {

@@ -219,13 +219,14 @@ final class PagedContainer: NSTextContainer {
     }
 
     nonisolated func layoutManager(_ lm: NSLayoutManager, paragraphSpacingBeforeGlyphAt g: Int, withProposedLineFragmentRect r: NSRect) -> CGFloat {
+        var space: CGFloat = 0
         assumeMain {
-            guard let s = textStorage, s.length > 0 else { return 0 }
+            guard let s = textStorage, s.length > 0 else { return }
             let c = min(lm.characterIndexForGlyph(at: g), s.length - 1)
             // Nothing is pushed down at the top of a page.
-            if c == 0 || pageStarts.contains(c) { return 0 }
-            return CGFloat(Standard.element(kind(at: c)).spaceBefore)
+            if c > 0, !pageStarts.contains(c) { space = CGFloat(Standard.element(kind(at: c)).spaceBefore) }
         }
+        return space
     }
 
     // MARK: Keeping every paragraph a single element
