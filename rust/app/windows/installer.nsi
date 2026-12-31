@@ -18,7 +18,7 @@ VIAddVersionKey "ProductName" "Waraq"
 VIAddVersionKey "FileDescription" "Waraq Setup"
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "ProductVersion" "${VERSION}"
-VIAddVersionKey "LegalCopyright" ""
+VIAddVersionKey "LegalCopyright" "Copyright © 2026 StonerNoire, GNU GPL 3 or later"
 !define MUI_ICON "icon.ico"
 !define MUI_UNICON "icon.ico"
 !define MUI_ABORTWARNING

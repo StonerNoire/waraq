@@ -2,6 +2,7 @@
 import json, pathlib, subprocess, sys
 root = pathlib.Path(__file__).resolve().parents[1]
 meta = json.loads(subprocess.run(["cargo", "metadata", "--format-version", "1", "--locked", "--filter-platform", sys.argv[1]], cwd=root, capture_output=True, check=True, text=True).stdout)
+print("Waraq. Copyright © 2026 StonerNoire\n\nWaraq is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. It comes without any warranty. The source code is at https://github.com/StonerNoire/waraq\n\n" + (root / "../LICENSE").read_text().rstrip() + "\n\n" + "=" * 70)
 print("Waraq includes the work of others. Their licences follow.\n")
 for f in sorted([*(root / "../Resources/Fonts").glob("*.txt"), *(root / "app/fonts").glob("*.txt")]): print("=" * 70 + f"\nFont: {f.stem}\n\n" + f.read_text(errors="replace").strip() + "\n")
 print("=" * 70 + "\nIcons: Lucide (lucide.dev)\n\n" + (root / "app/lucide.txt").read_text().strip() + "\n")

@@ -2,7 +2,7 @@
 <component type="desktop-application">
   <id>io.github.stonernoire.waraq</id>
   <metadata_license>CC0-1.0</metadata_license>
-  <project_license>LicenseRef-proprietary=https://github.com/StonerNoire/waraq</project_license>
+  <project_license>GPL-3.0-or-later</project_license>
   <name>Waraq</name>
   <name xml:lang="ar">ورق</name>
   <summary>Write Arabic screenplays</summary>
@@ -21,6 +21,7 @@
   <provides><binary>waraq</binary><mediatype>application/x-waraq</mediatype></provides>
   <screenshots><screenshot type="default"><caption>Writing a scene</caption><image>https://raw.githubusercontent.com/StonerNoire/waraq/main/docs/linux.png</image></screenshot></screenshots>
   <url type="homepage">https://github.com/StonerNoire/waraq</url>
+  <url type="vcs-browser">https://github.com/StonerNoire/waraq</url>
   <url type="bugtracker">https://github.com/StonerNoire/waraq/issues</url>
   <content_rating type="oars-1.1"/>
   <releases><release version="@VERSION@" date="@DATE@"/></releases>

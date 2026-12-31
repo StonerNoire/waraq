@@ -71,4 +71,8 @@ On Windows and Linux, use Ctrl for ⌘ and Alt for ⌥.
 - `Sources/Waraq`: the Mac app.
 - `rust/core`: the same engine in Rust. `rust/app`: the Windows and Linux app.
 
+## Licence
+
+Waraq is free software, under the [GNU General Public License](LICENSE), version 3 or later. You can use, study, change and share it. If you share a changed version, share its source code under the same licence. It comes without any warranty. Scripts you write with it are entirely yours.
+
 Fonts are under the SIL Open Font License; the licences are in `Resources/Fonts`. The Windows and Linux packages add the licences of the Rust libraries it uses.

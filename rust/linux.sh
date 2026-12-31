@@ -51,7 +51,7 @@ rpm() {
 Version: $V
 Release: 1
 Summary: $ABOUT
-License: Proprietary
+License: GPL-3.0-or-later
 URL: $HOME_PAGE
 AutoReqProv: no"
     for l in libc.so.6 libX11.so.6 libX11-xcb.so.1 libxcb.so.1 libXcursor.so.1 libXi.so.6 libxkbcommon.so.0 libxkbcommon-x11.so.0 libwayland-client.so.0; do echo "Requires: $l$b"; done
@@ -77,7 +77,7 @@ builddate = $(date +%s)
 packager = $WHO
 size = $(du -sb "$d/usr" | cut -f1)
 arch = $a
-license = custom"; for l in glibc gcc-libs libx11 libxcb libxcursor libxi libxkbcommon libxkbcommon-x11 wayland xdg-utils; do echo "depend = $l"; done; echo "optdepend = xdg-desktop-portal: the desktop's own file windows"; } > "$d/.PKGINFO"
+license = GPL-3.0-or-later"; for l in glibc gcc-libs libx11 libxcb libxcursor libxi libxkbcommon libxkbcommon-x11 wayland xdg-utils; do echo "depend = $l"; done; echo "optdepend = xdg-desktop-portal: the desktop's own file windows"; } > "$d/.PKGINFO"
   (cd "$d"; export LC_ALL=C; bsdtar -czf .MTREE --uid 0 --gid 0 --format=mtree --options='!all,use-set,type,uid,gid,mode,time,size,sha256,link' .PKGINFO usr
     bsdtar -cf - --uid 0 --gid 0 --uname root --gname root .MTREE .PKGINFO usr | zstd -q -19 -o "$O/Waraq-Linux-$1.pkg.tar.zst")
 }

@@ -45,7 +45,7 @@ APP=build/Waraq.app
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$T/Waraq" "$APP/Contents/MacOS/Waraq"
 cp Resources/Info.plist "$APP/Contents/"
-cp -R Resources/Fonts Resources/Icons Resources/ar.lproj Resources/en.lproj Resources/Waraq.icns "$APP/Contents/Resources/"
+cp -R Resources/Fonts Resources/Icons Resources/ar.lproj Resources/en.lproj Resources/Waraq.icns LICENSE "$APP/Contents/Resources/"
 codesign --force --sign - "$APP"
 echo "Runs on: $(lipo -archs "$APP/Contents/MacOS/Waraq")"
 echo "Built $APP"
