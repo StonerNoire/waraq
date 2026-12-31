@@ -33,7 +33,7 @@ public enum Fountain {
                 if let kv = keyValue(v) { key = kv.0; v = kv.1 }
                 if !v.isEmpty {
                     if authorKeys.contains(key) {
-                        if ArabicText.hasArabic(key) { s.titlePage.credit = String(lines[i].split(separator: ":")[0]) }
+                        if ArabicText.hasArabic(key) { s.titlePage.credit = String(lines[i].prefix { $0 != ":" }) }
                         s.titlePage.writersAreTeam = v.contains("&")
                         s.titlePage.writers += v.components(separatedBy: CharacterSet(charactersIn: "&،,")).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
                     } else if key == "credit" { s.titlePage.credit = v

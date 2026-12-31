@@ -3,6 +3,5 @@
 .DS_Store
 # The reference script is an unpublished work. Keep it out of the repository.
 Tests/WaraqCoreTests/Fixtures/reference*
-/windows/app/node_modules/
-/windows/app/out/
-/windows/app/dist/
+/rust/target/
+/rust/out/

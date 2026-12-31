@@ -1,0 +1,13 @@
+[workspace]
+members = ["core", "app"]
+resolver = "2"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+# Unwinding stays on: a damaged file must end in a message, never in a lost script.
+panic = "unwind"
+[profile.dev.package."*"]
+opt-level = 2

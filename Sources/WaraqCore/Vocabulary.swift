@@ -145,7 +145,7 @@ public struct Cue: Equatable {
         var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         var ext: [String] = []
         while let r = s.range(of: #"\s*\(([^()]*)\)\s*$"#, options: .regularExpression) {
-            let inner = String(s[r]).trimmingCharacters(in: CharacterSet(charactersIn: " ()"))
+            let inner = String(s[r]).trimmingCharacters(in: CharacterSet(charactersIn: "()").union(.whitespacesAndNewlines))
             ext.insert(contentsOf: inner.split(separator: "،").map { Vocabulary.standardExtension(String($0)) }, at: 0)
             s.removeSubrange(r)
         }

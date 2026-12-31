@@ -14,7 +14,7 @@ enum Zip {
         }
         guard d.count >= 22 else { throw Failure() }
         var e = d.count - 22
-        while try u32(e) != 0x06054b50 { e -= 1; if e < 0 || e < d.count - 66000 { throw Failure() } }
+        while !(d[e] == 0x50 && d[e + 1] == 0x4b && d[e + 2] == 5 && d[e + 3] == 6) { e -= 1; if e < 0 || e < d.count - 66000 { throw Failure() } }
         var p = try u32(e + 16), out: [String: Data] = [:]
         for _ in 0..<(try u16(e + 10)) {
             guard try u32(p) == 0x02014b50 else { throw Failure() }
@@ -146,7 +146,16 @@ enum Zip {
 }
 
 func xmlEscape(_ s: String) -> String {
-    String(s.unicodeScalars.filter { $0.value >= 32 && $0.value != 0xFFFE && $0.value != 0xFFFF || $0 == "\n" || $0 == "\t" }.map(Character.init))
-        .replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
-        .replacingOccurrences(of: ">", with: "&gt;").replacingOccurrences(of: "\"", with: "&quot;")
+    // Character by character, so that a sign with an accent on it is escaped too.
+    var o = String.UnicodeScalarView()
+    for u in s.unicodeScalars {
+        switch u {
+        case "&": o.append(contentsOf: "&amp;".unicodeScalars)
+        case "<": o.append(contentsOf: "&lt;".unicodeScalars)
+        case ">": o.append(contentsOf: "&gt;".unicodeScalars)
+        case "\"": o.append(contentsOf: "&quot;".unicodeScalars)
+        default: if u.value >= 32 && u.value != 0xFFFE && u.value != 0xFFFF || u == "\n" || u == "\t" { o.append(u) }
+        }
+    }
+    return String(o)
 }

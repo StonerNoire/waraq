@@ -1,6 +1,6 @@
 # ورق (Waraq)
 
-An Arabic screenwriting app for macOS 10.15 and later, and for Windows 10 and 11. The Mac app is native Swift: AppKit for the page, SwiftUI around it. The Windows app runs the same Swift engine, compiled to WebAssembly, so both break pages the same way.
+An Arabic screenwriting app for macOS 10.15 and later, and for Windows 7 and later (32-bit, 64-bit and ARM). The Mac app is native Swift: AppKit for the page, SwiftUI around it. The Windows app is native Rust and needs about 50 MB of memory. Both follow the same rules and break pages the same way.
 
 The page format is defined in [docs/STANDARD.md](docs/STANDARD.md).
 
@@ -28,7 +28,7 @@ This creates `build/Waraq.app`. `swift test` runs the tests, and needs the full 
 
 ### Windows
 
-In `windows/app`: `npm ci`, then `npm start` to run it, `npm test` to test it (needs Playwright) or `npm run dist` for the installer. After changing `Sources/WaraqCore`, rebuild the engine with `windows/engine/build.sh`.
+In `rust`: `cargo run --release -p waraq` runs the app (on Linux too), `cargo test --release` tests it, and `./windows.sh` makes the installer in `rust/out`, on Linux with `gcc-mingw-w64` and `nsis`. Rust stays at 1.77.2, the last version whose programs start on Windows 7; only the ARM build uses a newer one, since those PCs begin at Windows 10.
 
 ## Keys
 
@@ -52,6 +52,6 @@ On Windows, use Ctrl for ⌘ and Alt for ⌥.
 
 - `Sources/WaraqCore`: the standard, pagination, checker, autocomplete, and Word, PDF, Final Draft and Fountain/Hekaya conversion. No AppKit, so it builds and tests on Linux too.
 - `Sources/Waraq`: the Mac app.
-- `windows`: the Windows app, and the bridge to the shared engine.
+- `rust/core`: the same engine in Rust. `rust/app`: the Windows app.
 
-Fonts are under the SIL Open Font License; the licences are in `Resources/Fonts`.
+Fonts are under the SIL Open Font License; the licences are in `Resources/Fonts`. The Windows installer adds the licences of the Rust libraries it uses.
