@@ -14,7 +14,7 @@ arm() {
     cargo +stable build --release --locked -p waraq --bin waraq --target aarch64-pc-windows-gnullvm --target-dir target/win-arm; cp target/win-arm/aarch64-pc-windows-gnullvm/release/waraq.exe out/aarch64.exe
 }
 one x86_64 & a=$!; one i686 & b=$!; arm & c=$!; wait $a; wait $b; wait $c
-python3 -I app/windows/licences.py > out/licences.txt
+python3 -I app/licences.py x86_64-pc-windows-gnu > out/licences.txt
 python3 -I app/windows/check-imports.py out/x86_64.exe out/i686.exe
 makensis -V2 -INPUTCHARSET UTF8 -DVERSION="$V" -DOUT="$PWD/out" app/windows/installer.nsi
 ls -l out/Waraq-Windows.exe

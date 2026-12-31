@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Waraq
+Name[ar]=ورق
+GenericName=Screenwriting
+GenericName[ar]=كتابة السيناريو
+Comment=Write Arabic screenplays
+Comment[ar]=اكتب السيناريو بالعربية
+Exec=waraq %F
+Icon=io.github.stonernoire.waraq
+Terminal=false
+Categories=Office;WordProcessor;
+Keywords=screenplay;script;film;سيناريو;فيلم;مسلسل;
+MimeType=application/x-waraq;application/x-fountain;application/x-final-draft;
+StartupWMClass=io.github.stonernoire.waraq
+StartupNotify=true

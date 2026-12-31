@@ -138,9 +138,10 @@ impl App {
         };
         let d = &self.doc; let takes = writing && (d.kind().takes_emphasis() || !d.is_empty()); let typing = self.field.is_some();
         let mut x = tool(self, u, 0., Icon::Nav, "المشاهد", "Scenes", "Ctrl+L", Cmd::Nav, v.nav) + 8.;
-        x = group(self, u, x, "تراجع وإعادة", "Undo, Redo", &[(Icon::Undo, "تراجع", "Undo", "Ctrl+Z", Cmd::Undo, false, typing || d.can_undo()), (Icon::Redo, "إعادة", "Redo", "Ctrl+Y", Cmd::Redo, false, typing || d.can_redo())]);
+        // A tiling desktop can make the window narrower than its own limit; keys and menus still do all of this.
+        if r.w >= 670. { x = group(self, u, x, "تراجع وإعادة", "Undo, Redo", &[(Icon::Undo, "تراجع", "Undo", "Ctrl+Z", Cmd::Undo, false, typing || d.can_undo()), (Icon::Redo, "إعادة", "Redo", "Ctrl+Y", Cmd::Redo, false, typing || d.can_redo())]); }
         let on = |m| takes && d.marked(m);
-        x = group(self, u, x, "النمط", "Styles", &[(Icon::Bold, "عريض", "Bold", "Ctrl+B", Cmd::Mark(Mark::Bold), on(Mark::Bold), takes), (Icon::Underline, "تحته خط", "Underline", "Ctrl+U", Cmd::Mark(Mark::Underline), on(Mark::Underline), takes), (Icon::Strike, "يتوسطه خط", "Strikethrough", "Ctrl+Shift+X", Cmd::Mark(Mark::Strike), on(Mark::Strike), takes)]);
+        if r.w >= 780. { x = group(self, u, x, "النمط", "Styles", &[(Icon::Bold, "عريض", "Bold", "Ctrl+B", Cmd::Mark(Mark::Bold), on(Mark::Bold), takes), (Icon::Underline, "تحته خط", "Underline", "Ctrl+U", Cmd::Mark(Mark::Underline), on(Mark::Underline), takes), (Icon::Strike, "يتوسطه خط", "Strikethrough", "Ctrl+Shift+X", Cmd::Mark(Mark::Strike), on(Mark::Strike), takes)]); }
         // The element of the current line.
         { let b = u.part(rect(a.x, if names { a.y + 3. } else { a.cy() - 12. }, a.w, 24.), x, 128.); let k = d.kind(); let h = writing && u.hit(b, Act::Cmd(Cmd::KindMenu)); let (f, l) = (u.t.field, if h { u.t.ink } else { u.t.line }); u.c.round(b, 5., f); u.c.outline(b, 5., 1., l);
           let c = if writing { u.t.text } else { u.t.muted }; let m = u.t.muted; u.text(u.part(b, 9., 100.), self.l(k.arabic(), k.english()), UI, 12.5, c, Side::Start); let cx = u.at(b, b.w - 21., 14.) + 7.; u.icon(Icon::Down, cx, b.cy(), 13., m);

@@ -8,6 +8,7 @@ pub fn owner(w: &Window) -> Owner { match w.window_handle().map(|h| h.as_raw()) 
 pub fn icon() -> Option<Icon> { Icon::from_resource(1, None).ok() }
 pub fn attributes(a: WindowAttributes) -> WindowAttributes { a }
 /// Without the «\\?\» that some calls put in front, so the same file always has the same name.
+pub fn dark() -> Option<bool> { None }
 pub fn plain_path(p: PathBuf) -> PathBuf { match p.to_str().and_then(|s| s.strip_prefix(r"\\?\")) { Some(s) if !s.starts_with("UNC\\") && s.len() < 250 => s.into(), Some(s) if s.starts_with("UNC\\") => format!(r"\\{}", &s[4..]).into(), _ => p } }
 fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain([0]).collect() }
 
@@ -20,9 +21,9 @@ fn choose(owner: Owner, title: &str, filter: &str, name: &str, dir: Option<PathB
     if unsafe { if save { GetSaveFileNameW(&mut o) } else { GetOpenFileNameW(&mut o) } } == 0 { return None }
     let n = file.iter().position(|c| *c == 0)?; use std::os::windows::ffi::OsStringExt; Some(std::ffi::OsString::from_wide(&file[..n]).into())
 }
-pub fn open(owner: Owner, title: &str, name: &str, ext: &[&str]) -> Option<PathBuf> { let all = ext.iter().map(|e| format!("*.{e}")).collect::<Vec<_>>().join(";"); choose(owner, title, &format!("{name}\0{all}\0"), "", None, "", false) }
-pub fn save(owner: Owner, title: &str, name: &str, dir: Option<PathBuf>, ext: &str) -> Option<PathBuf> { choose(owner, title, &format!("{}\0*.{ext}\0", if ext == "waraq" { "Waraq".into() } else { ext.to_uppercase() }), &format!("{name}.{ext}"), dir, ext, true) }
-pub fn reveal(p: &Path) { use std::os::windows::process::CommandExt; let _ = std::process::Command::new("explorer.exe").raw_arg(format!("/select,\"{}\"", p.display())).spawn(); }
+pub fn open(owner: Owner, title: &str, name: &str, ext: &[&str]) -> Result<Option<PathBuf>, String> { Ok({ let all = ext.iter().map(|e| format!("*.{e}")).collect::<Vec<_>>().join(";"); choose(owner, title, &format!("{name}\0{all}\0"), "", None, "", false) }) }
+pub fn save(owner: Owner, title: &str, name: &str, dir: Option<PathBuf>, ext: &str) -> Result<Option<PathBuf>, String> { Ok({ choose(owner, title, &format!("{}\0*.{ext}\0", if ext == "waraq" { "Waraq".into() } else { ext.to_uppercase() }), &format!("{name}.{ext}"), dir, ext, true) }) }
+pub fn reveal(p: &Path) -> bool { use std::os::windows::process::CommandExt; std::process::Command::new("explorer.exe").raw_arg(format!("/select,\"{}\"", p.display())).spawn().is_ok() }
 
 /// Asks which printer and pages, then sends each sheet as dots, in strips.
 pub fn print(owner: Owner, j: Job) -> Result<(), String> {
@@ -78,6 +79,7 @@ pub fn listen(f: impl Fn(Vec<PathBuf>) + Send + 'static) {
 struct Held; impl Drop for Held { fn drop(&mut self) { unsafe { CloseClipboard(); } } }
 fn hold(w: Owner) -> Option<Held> { for _ in 0..10 { if unsafe { OpenClipboard(w) } != 0 { return Some(Held) } std::thread::sleep(std::time::Duration::from_millis(8)) } None }
 impl Clipboard {
+    pub fn begin(&mut self, _: &Window) {}
     pub fn copy(&mut self, w: Owner, t: &str) {
         let d = wide(&t.replace('\n', "\r\n")); let Some(_h) = hold(w) else { return };
         unsafe { EmptyClipboard(); let m = GlobalAlloc(GMEM_MOVEABLE, d.len() * 2); if m.is_null() { return } let p = GlobalLock(m) as *mut u16; if p.is_null() { GlobalFree(m as _); return } std::ptr::copy_nonoverlapping(d.as_ptr(), p, d.len()); GlobalUnlock(m); if SetClipboardData(CF_UNICODETEXT as u32, m as _) == 0 { GlobalFree(m as _); } }

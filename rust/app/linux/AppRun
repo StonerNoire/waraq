@@ -1,0 +1,7 @@
+#!/bin/sh
+# Uses the system's own libraries. The few in lib/ are only for systems that lack one of them.
+H="${APPDIR:-$(dirname "$(readlink -f "$0")")}"
+for l in libxkbcommon.so.0 libxkbcommon-x11.so.0 libXcursor.so.1 libXi.so.6; do
+  (PATH="$PATH:/sbin:/usr/sbin"; ldconfig -p 2>/dev/null) | grep -q "$l" || { export LD_LIBRARY_PATH="$H/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"; break; }
+done
+exec "$H/usr/bin/waraq" "$@"

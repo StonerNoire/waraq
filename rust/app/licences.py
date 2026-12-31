@@ -1,10 +1,10 @@
-"""Prints the licences of everything inside the Windows app: fonts, icons and Rust libraries."""
-import json, pathlib, subprocess
-root = pathlib.Path(__file__).resolve().parents[2]
-meta = json.loads(subprocess.run(["cargo", "metadata", "--format-version", "1", "--locked", "--filter-platform", "x86_64-pc-windows-gnu"], cwd=root, capture_output=True, check=True, text=True).stdout)
+"""Prints the licences of everything inside the app for one platform: fonts, icons and Rust libraries."""
+import json, pathlib, subprocess, sys
+root = pathlib.Path(__file__).resolve().parents[1]
+meta = json.loads(subprocess.run(["cargo", "metadata", "--format-version", "1", "--locked", "--filter-platform", sys.argv[1]], cwd=root, capture_output=True, check=True, text=True).stdout)
 print("Waraq includes the work of others. Their licences follow.\n")
 for f in sorted([*(root / "../Resources/Fonts").glob("*.txt"), *(root / "app/fonts").glob("*.txt")]): print("=" * 70 + f"\nFont: {f.stem}\n\n" + f.read_text(errors="replace").strip() + "\n")
-print("=" * 70 + "\nIcons: Lucide (lucide.dev)\n\n" + (root / "app/windows/lucide.txt").read_text().strip() + "\n")
+print("=" * 70 + "\nIcons: Lucide (lucide.dev)\n\n" + (root / "app/lucide.txt").read_text().strip() + "\n")
 seen = {}
 for p in sorted(meta["packages"], key=lambda p: p["name"]):
     if p["source"] is None: continue

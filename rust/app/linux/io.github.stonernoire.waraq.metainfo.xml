@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.stonernoire.waraq</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>LicenseRef-proprietary=https://github.com/StonerNoire/waraq</project_license>
+  <name>Waraq</name>
+  <name xml:lang="ar">ورق</name>
+  <summary>Write Arabic screenplays</summary>
+  <summary xml:lang="ar">اكتب السيناريو بالعربية</summary>
+  <developer id="io.github.stonernoire"><name>StonerNoire</name></developer>
+  <description>
+    <p>Waraq is a screenwriting app made for Arabic and Egyptian scripts. It keeps every page in one standard format while you write, and leaves the words to you.</p>
+    <p xml:lang="ar">ورق برنامج لكتابة السيناريو العربي والمصري. يحافظ على شكل موحّد لكل صفحة وأنت تكتب، ويترك الكلام لك.</p>
+    <ul>
+      <li>Scene list, scene cards, bookmarks and split view</li>
+      <li>A checker that finds and fixes breaks of the standard</li>
+      <li>Opens Word, PDF, Final Draft and Fountain files, and exports to them</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.stonernoire.waraq.desktop</launchable>
+  <provides><binary>waraq</binary><mediatype>application/x-waraq</mediatype></provides>
+  <screenshots><screenshot type="default"><caption>Writing a scene</caption><image>https://raw.githubusercontent.com/StonerNoire/waraq/main/docs/linux.png</image></screenshot></screenshots>
+  <url type="homepage">https://github.com/StonerNoire/waraq</url>
+  <url type="bugtracker">https://github.com/StonerNoire/waraq/issues</url>
+  <content_rating type="oars-1.1"/>
+  <releases><release version="@VERSION@" date="@DATE@"/></releases>
+</component>

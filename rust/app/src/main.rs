@@ -7,10 +7,10 @@ mod os;
 
 /// Answers that come back from other threads: dialogs, the printer, a second copy of the app.
 #[derive(Debug)]
-pub enum News { Opened(WindowId, Option<PathBuf>), Saved(WindowId, Option<PathBuf>, Option<Format>), Failed(WindowId, String), Second(Vec<PathBuf>) }
+pub enum News { Opened(WindowId, Result<Option<PathBuf>, String>), Saved(WindowId, Result<Option<PathBuf>, String>, Option<Format>), Failed(WindowId, String), Second(Vec<PathBuf>), Dark(bool) }
 
 struct Pane { app: App, window: Rc<Window>, surface: softbuffer::Surface<Rc<Window>, Rc<Window>>, _context: softbuffer::Context<Rc<Window>>, scale: f32, click: (Instant, f32, f32, u8), mods: ModifiersState, caret: Option<Rect>, lit: bool, cursor: Cursor, asking: bool, drawn: bool }
-struct Shell { panes: HashMap<WindowId, Pane>, prefs: Rc<RefCell<Prefs>>, data: PathBuf, gear: Gear, start: Instant, proxy: EventLoopProxy<News>, first: Vec<PathBuf>, begun: bool, clipboard: os::Clipboard }
+struct Shell { panes: HashMap<WindowId, Pane>, prefs: Rc<RefCell<Prefs>>, data: PathBuf, gear: Gear, start: Instant, proxy: EventLoopProxy<News>, first: Vec<PathBuf>, begun: bool, clipboard: os::Clipboard, dark: bool }
 
 impl Shell {
     fn now(&self) -> u64 { self.start.elapsed().as_millis() as u64 }
@@ -20,7 +20,7 @@ impl Shell {
         let a = Window::default_attributes().with_title("ورق").with_inner_size(LogicalSize::new(w, h)).with_min_inner_size(LogicalSize::new(780f64.min(w), 480f64.min(h))).with_visible(false).with_window_icon(os::icon()); let a = os::attributes(a);
         let window = match el.create_window(a) { Ok(w) => Rc::new(w), Err(e) => { eprintln!("window: {e}"); return el.exit() } };
         let (context, surface) = match softbuffer::Context::new(window.clone()).and_then(|c| softbuffer::Surface::new(&c, window.clone()).map(|s| (c, s))) { Ok(x) => x, Err(e) => { eprintln!("surface: {e}"); return el.exit() } };
-        window.set_ime_allowed(true); app.system_dark = window.theme() == Some(winit::window::Theme::Dark); let scale = window.scale_factor() as f32; let id = window.id(); app.tick(self.now());
+        window.set_ime_allowed(true); self.clipboard.begin(&window); app.system_dark = self.dark || window.theme() == Some(winit::window::Theme::Dark); let scale = window.scale_factor() as f32; let id = window.id(); app.tick(self.now());
         self.panes.insert(id, Pane { app, window: window.clone(), surface, _context: context, scale, click: (Instant::now(), 0., 0., 0), mods: ModifiersState::empty(), caret: None, lit: true, cursor: Cursor::Arrow, asking: false, drawn: false });
         self.draw(id); window.set_visible(true); window.request_redraw(); self.follow(el, id);
     }
@@ -62,7 +62,7 @@ impl Shell {
                 Out::Print => { let owner = os::owner(&p.window); let j = Job { title: p.app.doc.title.clone(), settings: p.app.doc.settings.clone(), blocks: p.app.doc.blocks.clone(), name: p.app.display_name() }; std::thread::spawn(move || if let Err(e) = os::print(owner, j) { let _ = proxy.send_event(News::Failed(id, e)); }); }
                 Out::Copy(t) => self.clipboard.copy(os::owner(&p.window), &t),
                 Out::Paste => if let Some(t) = self.clipboard.paste(os::owner(&p.window)) { p.app.paste(&t.replace("\r\n", "\n").replace('\r', "\n")) },
-                Out::ShowFile(f) => os::reveal(&f), Out::Caret(r) => { if p.caret != Some(r) { let q = r; p.window.set_ime_cursor_area(LogicalPosition::new(q.x, q.y), LogicalSize::new(q.w.max(1.), q.h)); } p.caret = Some(r) }
+                Out::ShowFile(f) => if !os::reveal(&f) { p.app.tell("تم التصدير", "Exported", &f.file_name().unwrap_or_default().to_string_lossy()) }, Out::Caret(r) => { if p.caret != Some(r) { let q = r; p.window.set_ime_cursor_area(LogicalPosition::new(q.x, q.y), LogicalSize::new(q.w.max(1.), q.h)); } p.caret = Some(r) }
             }
         }
         if everywhere { for p in self.panes.values_mut() { p.app.redraw = true } }
@@ -85,6 +85,7 @@ impl ApplicationHandler<News> for Shell {
         for f in std::fs::read_dir(self.data.join("recovery")).into_iter().flatten().flatten().map(|f| f.path()).filter(|f| f.extension().is_some_and(|e| e == "waraq")) { let mut a = self.blank(); if a.recover(f) { self.window(el, a); any = true } }
         for f in std::mem::take(&mut self.first) { self.open(el, None, f); any = true } if !any { let a = self.blank(); self.window(el, a) }
     }
+    fn exiting(&mut self, _: &ActiveEventLoop) { self.clipboard = Default::default() }
     fn new_events(&mut self, _: &ActiveEventLoop, _: StartCause) {}
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
         let now = self.now(); let mut next: Option<u64> = None; let ids: Vec<WindowId> = self.panes.keys().copied().collect();
@@ -96,11 +97,12 @@ impl ApplicationHandler<News> for Shell {
         el.set_control_flow(match next { Some(t) => ControlFlow::WaitUntil(self.start + Duration::from_millis(t.max(now + 1))), None => ControlFlow::Wait });
     }
     fn user_event(&mut self, el: &ActiveEventLoop, n: News) {
-        let id = match &n { News::Opened(i, _) | News::Saved(i, ..) | News::Failed(i, _) => Some(*i), News::Second(_) => None };
+        let id = match &n { News::Opened(i, _) | News::Saved(i, ..) | News::Failed(i, _) => Some(*i), News::Second(_) | News::Dark(_) => None }; const NO: (&str, &str) = ("تعذّر فتح نافذة الملفات", "The file window could not open");
         match n {
-            News::Opened(i, f) => { if let Some(p) = self.panes.get_mut(&i) { p.asking = false } if let Some(f) = f { self.open(el, Some(i), f) } }
-            News::Saved(i, f, e) => if let Some(p) = self.panes.get_mut(&i) { p.asking = false; p.app.save_to(f, e, &mut self.gear) },
+            News::Opened(i, f) => { if let Some(p) = self.panes.get_mut(&i) { p.asking = false; if let Err(e) = &f { p.app.tell(NO.0, NO.1, e) } } if let Ok(Some(f)) = f { self.open(el, Some(i), f) } }
+            News::Saved(i, f, e) => if let Some(p) = self.panes.get_mut(&i) { p.asking = false; let f = f.unwrap_or_else(|e| { p.app.tell(NO.0, NO.1, &e); None }); p.app.save_to(f, e, &mut self.gear) },
             News::Failed(i, e) => if let Some(p) = self.panes.get_mut(&i) { p.app.tell("تعذّرت الطباعة", "Printing failed", &e) },
+            News::Dark(d) => { self.dark = d; for p in self.panes.values_mut() { p.app.system_dark = d; p.app.redraw = true } }
             News::Second(f) => if f.is_empty() { let a = self.blank(); self.window(el, a) } else { for f in f { self.open(el, None, f) } },
         }
         if let Some(i) = id { self.follow(el, i) } else { for i in self.panes.keys().copied().collect::<Vec<_>>() { self.follow(el, i) } }
@@ -136,6 +138,7 @@ fn main() {
     // A second copy hands its files to the first and leaves.
     if os::hand_over(&files) { return }
     let el = match EventLoop::<News>::with_user_event().build() { Ok(e) => e, Err(e) => { eprintln!("{e}"); std::process::exit(1) } }; let proxy = el.create_proxy(); { let p = proxy.clone(); os::listen(move |f| { let _ = p.send_event(News::Second(f)); }) }
-    let mut s = Shell { panes: HashMap::new(), prefs: Rc::new(RefCell::new(Prefs::load(&data))), data, gear: Gear::default(), start: Instant::now(), proxy, first: files, begun: false, clipboard: Default::default() };
+    { let p = proxy.clone(); std::thread::spawn(move || if let Some(d) = os::dark() { let _ = p.send_event(News::Dark(d)); }); }
+    let mut s = Shell { panes: HashMap::new(), prefs: Rc::new(RefCell::new(Prefs::load(&data))), data, gear: Gear::default(), start: Instant::now(), proxy, first: files, begun: false, clipboard: Default::default(), dark: false };
     if let Err(e) = el.run_app(&mut s) { eprintln!("{e}"); std::process::exit(1) }
 }

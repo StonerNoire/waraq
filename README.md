@@ -1,6 +1,6 @@
 # ورق (Waraq)
 
-An Arabic screenwriting app for macOS 10.15 and later, and for Windows 7 and later (32-bit, 64-bit and ARM). The Mac app is native Swift: AppKit for the page, SwiftUI around it. The Windows app is native Rust and needs about 50 MB of memory. Both follow the same rules and break pages the same way.
+An Arabic screenwriting app for macOS 10.15 and later, Windows 7 and later, and Linux. The Mac app is native Swift: AppKit for the page, SwiftUI around it. The Windows and Linux app is native Rust and needs about 50 MB of memory on Windows and 20 MB on Linux. Both follow the same rules and break pages the same way.
 
 The page format is defined in [docs/STANDARD.md](docs/STANDARD.md).
 
@@ -9,6 +9,19 @@ The page format is defined in [docs/STANDARD.md](docs/STANDARD.md).
 **Windows:** download **Waraq-Windows.exe** from the [latest release](../../releases/latest) and run it. It isn't signed, so Windows may warn you: choose **More info**, then **Run anyway**.
 
 **Mac:** for Intel and Apple silicon Macs on macOS 10.15 Catalina or later. Download **Waraq.dmg** from the [latest release](../../releases/latest), drag the app to Applications, then right-click it and choose **Open**.
+
+**Linux:** pick one from the [latest release](../../releases/latest). `x86_64` is an ordinary 64-bit PC, `i686` a 32-bit PC, `aarch64` 64-bit ARM, `armv7` 32-bit ARM, `riscv64` RISC-V.
+
+| Your system | File | Install |
+|---|---|---|
+| Any, with Flatpak (64-bit) | `.flatpak` | `flatpak install --user ./Waraq-Linux-x86_64.flatpak` |
+| Debian, Ubuntu, Mint | `.deb` | `sudo apt install ./Waraq-Linux-x86_64.deb` |
+| Fedora | `.rpm` | `sudo dnf install ./Waraq-Linux-x86_64.rpm` |
+| Arch, Manjaro | `.pkg.tar.zst` | `sudo pacman -U Waraq-Linux-x86_64.pkg.tar.zst` |
+| Any, without installing | `.AppImage` | `chmod +x` it, then open it |
+| Any, for you alone | `.tar.gz` | unpack it and run `./install.sh` |
+
+It runs on systems from about Ubuntu 18.04 (2018) on. Print opens the script in your PDF viewer.
 
 This is an early version. Keep a copy of anything important.
 
@@ -28,11 +41,15 @@ This creates `build/Waraq.app`. `swift test` runs the tests, and needs the full 
 
 ### Windows
 
-In `rust`: `cargo run --release -p waraq` runs the app (on Linux too), `cargo test --release` tests it, and `./windows.sh` makes the installer in `rust/out`, on Linux with `gcc-mingw-w64` and `nsis`. Rust stays at 1.77.2, the last version whose programs start on Windows 7; only the ARM build uses a newer one, since those PCs begin at Windows 10.
+In `rust`: `cargo +stable run --release -p waraq` runs the app (on Linux too), `cargo +stable test --release` tests it, and `./windows.sh` makes the installer in `rust/out`, on Linux with `gcc-mingw-w64` and `nsis`. Rust stays at 1.77.2, the last version whose programs start on Windows 7; only the ARM build uses a newer one, since those PCs begin at Windows 10.
+
+### Linux
+
+In `rust`: `./linux.sh` makes every package in `rust/out/linux`, and `./linux.sh x86_64` those for one kind of processor. Its first lines list what it needs. The Linux programs are built with the current Rust and only need glibc; X11 and Wayland are loaded when the app starts.
 
 ## Keys
 
-On Windows, use Ctrl for ⌘ and Alt for ⌥.
+On Windows and Linux, use Ctrl for ⌘ and Alt for ⌥.
 
 | | |
 |---|---|
@@ -52,6 +69,6 @@ On Windows, use Ctrl for ⌘ and Alt for ⌥.
 
 - `Sources/WaraqCore`: the standard, pagination, checker, autocomplete, and Word, PDF, Final Draft and Fountain/Hekaya conversion. No AppKit, so it builds and tests on Linux too.
 - `Sources/Waraq`: the Mac app.
-- `rust/core`: the same engine in Rust. `rust/app`: the Windows app.
+- `rust/core`: the same engine in Rust. `rust/app`: the Windows and Linux app.
 
-Fonts are under the SIL Open Font License; the licences are in `Resources/Fonts`. The Windows installer adds the licences of the Rust libraries it uses.
+Fonts are under the SIL Open Font License; the licences are in `Resources/Fonts`. The Windows and Linux packages add the licences of the Rust libraries it uses.

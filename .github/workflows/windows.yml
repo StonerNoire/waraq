@@ -14,7 +14,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64 nsis libx11-dev libx11-xcb-dev libxkbcommon-x11-dev
       - run: rustup toolchain install stable --profile minimal
-      - run: cargo test --release --locked
+      - run: cargo +stable test --release --locked
         working-directory: rust
       - run: rust/windows.sh
       - uses: actions/upload-artifact@v4

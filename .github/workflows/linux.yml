@@ -1,0 +1,66 @@
+name: Linux app
+# Runs when a release is published. Tests and builds the app, opens it from three kinds of package, then adds them all to that release.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y rpm squashfs-tools libarchive-tools flatpak zstd gcc-riscv64-linux-gnu
+      - run: rustup toolchain install stable --profile minimal && pip install --user --break-system-packages cargo-zigbuild==0.25.1 ziglang==0.13.0
+      - run: cargo +stable test --release --locked
+        working-directory: rust
+      - run: rust/linux.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Waraq-Linux
+          path: rust/out/linux
+          if-no-files-found: error
+  try:
+    needs: build
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-22.04, cpu: x86_64 }
+          - { os: ubuntu-24.04-arm, cpu: aarch64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Waraq-Linux
+      - name: Install it, open a script, leave it alone, remove it
+        env:
+          CPU: ${{ matrix.cpu }}
+        run: |
+          sudo apt-get update; sudo apt-get install -y xvfb xdotool; sudo apt-get install -y "./Waraq-Linux-$CPU.deb"
+          Xvfb :7 -screen 0 1400x900x24 & sleep 2; export DISPLAY=:7
+          try() {
+            WARAQ_DATA="$(mktemp -d)" "$@" "$PWD/Tests/WaraqCoreTests/Fixtures/sample.waraq" & sleep 8
+            xdotool search --name sample getwindowname; P="$(pgrep -nx waraq)"; M="$(awk '/VmRSS/ { print $2 }' "/proc/$P/status")"; A="$(awk '{ print $14 + $15 }' "/proc/$P/stat")"; sleep 10; B="$(awk '{ print $14 + $15 }' "/proc/$P/stat")"
+            echo "$1: memory $M kB, processor time in 10 s left alone: $(((B - A) * 10)) ms"; [ "$M" -lt 80000 ]; [ $((B - A)) -lt 100 ]; kill "$P"; sleep 1
+          }
+          try waraq; sudo apt-get remove -y waraq; ! command -v waraq
+          chmod +x Waraq-Linux-*.AppImage; APPIMAGE_EXTRACT_AND_RUN=1 try "./Waraq-Linux-$CPU.AppImage"
+          tar xzf "Waraq-Linux-$CPU.tar.gz"; Waraq/install.sh; try "$HOME/.local/bin/waraq"; Waraq/install.sh remove; [ ! -e "$HOME/.local/bin/waraq" ]
+  add:
+    needs: [build, try]
+    if: github.event_name == 'release'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Waraq-Linux
+      - run: gh release upload "$TAG" Waraq-Linux-* --clobber --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
